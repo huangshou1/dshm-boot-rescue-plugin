@@ -51,7 +51,7 @@ lib/index.js
 
 ```json
 {
-  "ok": true, "mode": "rows|patch-fallback|readonly", "writable": true,
+  "ok": true, "mode": "rows|readonly", "writable": true,
   "entries": [{"id":"...","packageName":"...","name":"...","actionable":true,"risk":"..."}],
   "rescueRows": ["..."],
   "backup": {"ok":true,"writeAllowed":true,"writeBlockedReason":"","coexistence":{...},
@@ -72,6 +72,12 @@ lib/index.js
   快速重复点击以按钮禁用 + 服务端任务互斥（`JOB_BUSY`）兜底。
 - 面板初始化有界：一次健康探测 + 打开面板时拉取状态；`/backup/api/state` 轮询仅在任务运行中、
   有次数上限（600 × 1200ms），停止条件为任务结束/面板关闭；不使用 `setInterval`。
+- 轮询 single-flight + generation：同一时刻只允许一个在途状态请求；关闭/重开面板、手动刷新
+  或任务结束时递增 generation，旧响应不得覆盖新状态。达到前台上限只表示“停止自动获取，
+  Host 任务可能仍在处理”，不据此判定 Host 失败。
+- 校验与预览是后台任务（POST 返回 `jobId`，结果经 `/api/state` 轮询），不再让浏览器 12s
+  超时把“请求中止/结果未知”误报成备份损坏。只读任务在共存只读期间仍可用，但与写任务
+  共用同一个单任务槽。
 
 ## 4. DSHM 加载链证据（决定救援写点）
 
@@ -118,10 +124,10 @@ lib/index.js
    不做 rows → home patch → bundles 的自动升级。高级 bundles 隔离本轮不提供 UI 操作入口，
    只在设计中保留其适用条件（用户明确选择、映射证明、直接 bundle 条目存在、删除可覆盖阻塞条目、
    非自身/非内置/非无法确认核心、快照/预览/二次确认/原子写/写后复核/回滚全部可用）。
-   **保留的 v1.0.0 降级模式说明**：当 `.dshm-plugin-rows.yml` 在“写入前”就结构不可解析时，
-   该次救援会选择写 profile `cordis.patch.yml` 的 `patch-fallback` 单一层（不会同时写 rows/home
-   patch/bundles）；这不是“rows 失败后的自动升级”，且该层本次操作后不再自动换层。
-   若要求严格只允许 rows 一个写入点，需在后续发布门槛评估时显式关闭该降级模式。
+   **严格 rows-only（本轮已收紧）**：当 `.dshm-plugin-rows.yml` 在写入前就结构不可解析时，
+   救援进入只读并报错（错误码 `rows-invalid-readonly`），**不再**写 profile `cordis.patch.yml`
+   的 `patch-fallback`。因此不存在“本次停用重启后失效”的降级承诺，也不会出现 rows 不可解析时
+   悄悄换层写入的情况。历史版本可能已写入的 patch 标记不由本版自动清理，需人工核对。
 
 ## 6. 旧备份插件共存只读策略
 
@@ -301,3 +307,70 @@ SHA-256 校验、任务串行/进度/失败报告/轮换/临时清理、发布�
 - `isMapOrSetValue()` 改用 `Map.prototype.size` / `Set.prototype.size` 的真实 getter brand 检查，
   不再依赖 `Object.prototype.toString`/`Symbol.toStringTag`；伪装和跨 realm Map/Set 均拒绝。
 - 其它 materializer 规则（4096、Array/generator、条目校验、fail closed）不变；r9 仅为离线候选。
+
+
+## 18. r10 P0/P1 加固（本轮）
+
+> 本节记录源码级加固与**未执行**边界。本机（HarmonyOS）无可用 Node/Chromium 运行时，
+> Node 24 行为测试已写入 `test/node/` 但未在本机执行；因此恢复写入保持 fail closed。
+
+### 18.1 恢复 journal 与快照
+
+- `workspace.json` 原状态为三态 `unknown|existed|absent`。读取确认前失败时 `unknown`
+  不得被当成 `absent`；回滚只在 `registryWriteAttempted === true` 时才可能写/删注册表。
+- 快照顺序：读取原 registry → staging 解压 → 快照原子写 → 回读并比对字节 + SHA-256 →
+  全部成功后才写目标数据。任一步失败立即中止；不再把快照失败降级为
+  `registrySnapshotPath = null` 后继续。
+- `registryWriteAttempted` 在真正调用原子写之前置位，覆盖“写入抛错、结果未知”的情况。
+- 回滚只撤销 journal 能证明属于本次任务的变更；原状态未知时 `rolledBack` 必须为 false。
+  未完成回滚的失败报告 `needsColdRestart=true`，不谎称目标未变。
+- **限制**：journal 只在内存中，未实现崩溃后可自动回滚的持久 journal；进程崩溃后只能依赖
+  已落盘的恢复前 registry 快照人工核对，不能宣称自动回滚。
+
+### 18.2 会话 zstd 首帧
+
+- `rewriteSessionCwd()` 只替换首帧 header 行；首帧换行后的全部原始明文（可含多条事件）
+  原样保留，后续帧字节不变。原首帧无换行且后面还有帧、或末尾 torn 帧时 fail closed。
+- 会话解析要求“一帧内至少完整包含整行”；跨帧行返回
+  `zstd-frame-boundary-unsupported`，不猜测拼接、不悄悄丢数据。
+
+### 18.3 恢复后复验
+
+- 以已解压并通过 expectedHashes 的 staging 为可信源，逐项复算：
+  会话事件数量与逐条事件（header 只允许 cwd 差异）、附件/工作区文件的最终尺寸与 SHA-256、
+  registry 可读与结构。
+- `manifest.events/frames/stable/torn` 等可选字段先做结构校验；不盲信未验证字段。
+
+### 18.4 任务锁
+
+- 锁记录含随机 `owner` token；release 只删除 owner 匹配的锁。
+- 锁损坏/不可读/状态未知一律 `LOCK_BUSY`，不抢占。
+- stale 清理在 `.sweep` claim 互斥下重新读取并比对文本/owner，发现被替换即放弃；
+  清理者崩溃留下的 claim 只能在超时且 owner 进程不存在时移除。
+- 锁释放失败返回 `{ok:false,reason,error}`，由任务层记录，不再静默吞掉。
+
+### 18.5 容量口径与写后复验
+
+| 口径 | 上限 | 检查位置 |
+|---|---|---|
+| `maxPayloadBytes` | `MAX_BACKUP_BYTES` | manifest 校验、会话/附件/工作区预检 |
+| `maxZipPlainBytes` | `MAX_BACKUP_BYTES` | 打包前全条目汇总、writeZip、写后复验 |
+| `maxArchiveBytes` | `0xFFFFFFFF-1024` | writeZip 实际字节、listZip/verify 文件大小 |
+| `maxSingleEntryBytes` | `ZIP_LIMIT.maxSingleEntryBytes` | 预检、writeZip、写后复验 |
+| `maxEntries` | `60000`（含 manifest/plugins/registry） | 预检、manifest、writeZip |
+| `maxManifestBytes` | `8 MiB` | 打包前、readZipEntry、写后复验 |
+
+全部为“≤ 允许、> 拒绝”。超过 manifest 读取上限的包在打包前失败，不会拖到 90% 写后复验
+才以 ZIP_LIMIT 报“字节超限”。测试可用 `options.limits` 注入更小的上限，只允许收紧。
+
+### 18.6 任务、轮询与门禁
+
+- `jobSnapshot()` 返回真实布尔 `running`，并保留 `failedPhase`、`warnings`、
+  `stateSaveError`、`lockReleaseError`；失败任务不再被重新打开页面误判为运行中。
+- verify/inspect 改为后台任务；结果经 `/api/state` 轮询。完整性失败是
+  `phase=done + result.verify.ok=false`，执行异常才是 `phase=failed`。
+- 恢复失败的结构化报告（rolledBack、回滚失败、快照路径、reportText）写入 `state.lastRestore`，
+  刷新/重启后仍可读；state 保存失败显式进入 job/diagnostics。
+- **恢复写入安全闸门**：`RESTORE_WRITE_GATE.enabled=false` 时，`/backup/api/restore` 在服务端
+  返回 503 `RESTORE_SAFETY_GATE`，前端恢复按钮同样禁用。只有在 Node 24 的 P0 回归
+  全部执行通过后，才允许由代码审查显式翻转该常量。

@@ -1,0 +1,16 @@
+{
+  "source": "dshm-retro-poster-0.1.2-src.zip (read-only incident fixture; never installed or executed)",
+  "sha256": "99b400fc8b76734715fa40a0aa917304f5742abc1ceb5d30a95037300601cedb",
+  "fileCount": 24,
+  "packageName": "dshm-retro-poster",
+  "packageVersion": "0.1.2",
+  "packageJsonClientInject": [
+    "@deepseek-ai/dsh-client-connection"
+  ],
+  "clientReturnInject": [
+    "@deepseek-ai/dsh-client-connection"
+  ],
+  "hostStaticInjectRaw": "export const inject = []",
+  "bundlePatch": "./cordis.patch.yml",
+  "expectedBadService": "@deepseek-ai/dsh-client-connection"
+}
