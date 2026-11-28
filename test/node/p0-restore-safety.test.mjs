@@ -349,6 +349,40 @@ test("snapshot failure aborts before target writes and leaves original registry 
   }
 });
 
+test("mid-restore write failure rolls back only this restore's writes", async () => {
+  const root = mkdtempSync(join(tmpdir(), "dshm-p0-write-fail-"));
+  const core = makeCore(root);
+  const source = prepareSource(root, core);
+  const sourceRuntime = makeRuntime(source.paths);
+  const report = await createBackup(sourceRuntime, "manual", {});
+  assert.equal(report.ok, true);
+  assert.equal((await verifyBackupFile(source.paths, report.file)).ok, true);
+
+  const target = prepareTarget(root, core);
+  const targetRuntime = makeRuntime(target.paths);
+  const targetBackup = await copyBackupToTarget(source.paths, target.paths, report);
+  const inspection = await inspectBackup(targetRuntime, targetBackup);
+  assert.equal(inspection.preview.canRestore, true, JSON.stringify(inspection.preview.conflicts));
+
+  const attachment = inspection.internal.manifest.contents.attachments[0];
+  assert.ok(attachment, "合成备份必须包含附件");
+  const attachmentDest = join(target.paths.attachmentsDir, attachment.entry.slice(fmt.ATTACHMENT_ENTRY_PREFIX.length));
+  mkdirSync(attachmentDest, { recursive: true });
+  const registryBefore = readFileSync(target.paths.workspaceRegistryPath);
+
+  try {
+    const result = await executeRestore(targetRuntime, inspection.internal, {});
+    assert.equal(result.ok, false, JSON.stringify(result));
+    assert.equal(result.rolledBack, true, JSON.stringify(result));
+    assert.equal(result.needsColdRestart, false, JSON.stringify(result));
+    assert.equal(readFileSync(target.paths.workspaceRegistryPath).equals(registryBefore), true, "回滚后 registry 必须保持恢复前字节");
+    assert.equal(existsSync(target.paths.sessionsDir), false, "本次创建的会话目录必须清理");
+    assert.equal(existsSync(attachmentDest), true, "回滚不得删除本轮开始前已存在的附件目录");
+  } finally {
+    restoreEnv();
+  }
+});
+
 test("early staging failure with absent registry never creates or deletes workspace.json", async () => {
   const root = mkdtempSync(join(tmpdir(), "dshm-p0-absent-"));
   const core = makeCore(root);

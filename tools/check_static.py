@@ -7,7 +7,7 @@
 #     缺失时语法检查标记为 SKIP，其余结构检查继续。
 #   · 结果分 PASS/FAIL/SKIP 三类；任一 FAIL → 退出码 1。
 #   · “禁词”检查不是全文搜索：dsh.client / inject 用 JSON 结构与 AST/结构模式判定；
-#     事故依赖名只允许出现在 test/、docs/、TEST_REPORT.md 等非运行文件。
+#     事故依赖名只允许出现在 test/、docs/ 等非运行文件。
 
 import json
 import os
@@ -251,7 +251,7 @@ def main():
     # ---- A2. 运行期文件集合与禁词（结构性，不做全文盲目搜索）----
     runtime = runtime_js_files()
     doc_test_text = ""
-    for extra in ("test/", "docs/", "TEST_REPORT.md"):
+    for extra in ("test/", "docs/"):
         path = os.path.join(ROOT, extra)
         if os.path.isfile(path):
             doc_test_text += read_text(extra)
@@ -534,24 +534,30 @@ def main():
     add("service-down 用例让实际使用的 /state 失败",
         '"/dshm-boot-rescue/state"' in browser_src and "res.writeHead(500" in browser_src)
     index_status = read_text("lib/index.js")
-    add("index.js 中性运行状态：离线 Node/Chromium、部分真机完成；手机/平板/完整链未验收",
+    add("index.js 中性运行状态：r15 基线、r16 未本机/真机执行；手机/平板/完整链未验收",
         all(token in index_status for token in (
-            "离线 Node 24/Chromium", "当前真机部分验收已完成",
+            "r15 外部桌面基线", "r16 恢复路径尚未在本机 Node/Chromium 或真机执行",
             "手机、平板及完整真实救援/恢复链尚未验收"))
         and not any(stale in index_status for stale in (
             "外部复核", "45/45", "尚未完成 openharmony/arm64/jitless 真机 D 级验收")),
         "lib/index.js")
     readme_status = read_text("README.md")
-    add("README 公开限制：RC 非 stable、手机/平板未验收、D6 TARGET_NOT_FRESH、未真实恢复、完整链未闭合",
+    add("README 公开限制：r16 恢复开放条件、非 stable、手机/平板未验收、未真实恢复、完整链未闭合",
         all(token in readme_status for token in (
-            "不是 stable 版本", "手机和平板尚未验收", "D6", "TARGET_NOT_FRESH",
-            "未执行真实恢复", "完整 rows→Web boot", "完整回滚链"))
+            "r16", "恢复写入已在代码中开放", "exact", "全新实例", "有效且未过期",
+            "显式确认", "不是 stable 版本", "手机和平板尚未验收", "未执行真实恢复",
+            "完整 rows→Web boot", "完整回滚链", "105", "16"))
         and not any(stale in readme_status for stale in (
             "外部复核", "45/45", "本轮不提供安装指引")),
         "README.md")
-    add("历史 r4 报告保留（未篡改）",
-        os.path.exists(os.path.join(ROOT, "docs/history/FIX_REPORT-r4.md"))
-        and os.path.exists(os.path.join(ROOT, "docs/history/TEST_REPORT-r4.md")))
+    add("r16 恢复写入闸门显式开放",
+        "const RESTORE_WRITE_GATE = Object.freeze({" in read_text("lib/backup-service.js")
+        and "enabled: true" in read_text("lib/backup-service.js")
+        and "RESTORE_SAFETY_GATE" in read_text("lib/backup-service.js"))
+    add("r16 历史报告/结果目录已移除",
+        not os.path.exists(os.path.join(ROOT, "docs/history"))
+        and not os.path.exists(os.path.join(ROOT, "FIX_REPORT.md"))
+        and not os.path.exists(os.path.join(ROOT, "TEST_REPORT.md")))
 
     # ---- A8d. r6：健康页误判 / 浏览器 10 场景 / 链测试导出与回滚缺口 ----
     client_src2 = read_text("lib/client.js")
@@ -581,12 +587,12 @@ def main():
         and "ensureProfile" in chain_src2)
     readme_status2 = read_text("README.md")
     add("README 与 index 状态不要求完全相同句子",
-        "不是 stable 版本" in readme_status2
-        and "当前真机部分验收已完成" in index_status
+        "恢复写入已在代码中开放" in readme_status2
+        and "r16 恢复路径尚未在本机 Node/Chromium 或真机执行" in index_status
         and readme_status2 != index_status)
-    add("历史 r5 报告保留（未篡改）",
-        os.path.exists(os.path.join(ROOT, "docs/history/FIX_REPORT-r5.md"))
-        and os.path.exists(os.path.join(ROOT, "docs/history/TEST_REPORT-r5.md")))
+    add("r16 文档精简后保留 DESIGN/MIGRATION",
+        os.path.exists(os.path.join(ROOT, "docs/DESIGN.md"))
+        and os.path.exists(os.path.join(ROOT, "docs/MIGRATION.md")))
 
     # ---- A8e. r7：正常面板运行版本 + 启动器 Pointer Events 拖拽 ----
     client_r7 = read_text("lib/client.js")
@@ -637,7 +643,7 @@ def main():
     add("r9 Python 回归测试存在", os.path.exists(os.path.join(ROOT, "test/python/test_r9_fixes.py")))
 
     # ---- A9. 文档与测试存在 ----
-    for rel in ("README.md", "docs/DESIGN.md", "docs/MIGRATION.md", "TEST_REPORT.md", "FIX_REPORT.md",
+    for rel in ("README.md", "docs/DESIGN.md", "docs/MIGRATION.md",
                 "test/python/test_materials_incident_fixture.py",
                 "test/python/test_r3_fixes.py",
                 "test/python/test_r4_fixes.py",
@@ -647,6 +653,7 @@ def main():
                 "test/python/test_r8_fixes.py",
                 "test/python/test_r9_fixes.py",
                 "test/node/incident-regression-chain.test.mjs",
+                "test/node/restore-open.test.mjs",
                 "test/browser/dom-mount.test.mjs",
                 "test/node/incident-regression.test.mjs",
                 "test/node/coexistence.test.mjs",

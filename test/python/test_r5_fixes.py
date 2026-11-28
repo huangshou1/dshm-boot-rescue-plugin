@@ -79,22 +79,28 @@ class R5FixesTest(unittest.TestCase):
         self.assertIn("getterHits", browser)
 
     def test_current_status_text_updated(self):
-        # 当前公开契约：中性状态，不再要求历史“外部复核/45 项”文案。
+        # r16：公开状态跟随恢复开放，但不得写成 stable 或真机全验收。
         index = read("lib/index.js")
-        for token in ("离线 Node 24/Chromium", "当前真机部分验收已完成",
+        for token in ("r15 外部桌面基线",
+                      "r16 恢复路径尚未在本机 Node/Chromium 或真机执行",
                       "手机、平板及完整真实救援/恢复链尚未验收"):
             self.assertIn(token, index)
         for stale in ("外部复核", "45/45", "尚未完成 openharmony/arm64/jitless 真机 D 级验收"):
             self.assertNotIn(stale, index)
         readme = read("README.md")
-        for token in ("不是 stable 版本", "手机和平板尚未验收", "未执行真实恢复",
-                      "D6", "TARGET_NOT_FRESH", "完整 rows→Web boot", "完整回滚链"):
+        for token in ("r16", "恢复写入已在代码中开放", "exact", "全新实例",
+                      "有效且未过期", "显式确认", "不是 stable 版本",
+                      "手机和平板尚未验收", "未执行真实恢复",
+                      "完整 rows→Web boot", "完整回滚链", "105", "16"):
             self.assertIn(token, readme, token)
         for stale in ("外部复核", "45/45", "尚未完成严格真机", "本轮不提供安装指引"):
             self.assertNotIn(stale, readme)
-        # 历史报告保留，不篡改
-        self.assertTrue(os.path.exists(os.path.join(ROOT, "docs/history/FIX_REPORT-r4.md")))
-        self.assertTrue(os.path.exists(os.path.join(ROOT, "docs/history/TEST_REPORT-r4.md")))
+        # r16 精简：历史报告和 docs/history 已移除，保留设计/迁移文档。
+        self.assertFalse(os.path.exists(os.path.join(ROOT, "docs/history")))
+        self.assertFalse(os.path.exists(os.path.join(ROOT, "FIX_REPORT.md")))
+        self.assertFalse(os.path.exists(os.path.join(ROOT, "TEST_REPORT.md")))
+        self.assertTrue(os.path.exists(os.path.join(ROOT, "docs/DESIGN.md")))
+        self.assertTrue(os.path.exists(os.path.join(ROOT, "docs/MIGRATION.md")))
 
     def test_previous_fixes_retained(self):
         util = read("lib/util.js")

@@ -171,19 +171,22 @@ test("API job snapshot returns true while running and false after done", async (
   }
 });
 
-test("restore endpoint is fail-closed by server gate (not only UI)", async () => {
+test("restore endpoint is open but still requires confirmation and a live preview", async () => {
   const root = mkdtempSync(join(tmpdir(), "dshm-gate-"));
   try {
     makeHome(root);
     const service = createBackupService({}, {});
     service.applyCoexistence({ state: "absent", writeAllowed: true });
-    const response = await post(service, "/backup/api/restore", { confirm: true, previewId: "synthetic-preview" });
-    assert.equal(response.status, 503, JSON.stringify(response.body));
-    assert.equal(response.body.code, "RESTORE_SAFETY_GATE");
+    const missingConfirm = await post(service, "/backup/api/restore", { previewId: "synthetic-preview" });
+    assert.equal(missingConfirm.status, 400, JSON.stringify(missingConfirm.body));
+    assert.equal(missingConfirm.body.code, "CONFIRM_REQUIRED");
+    const missingPreview = await post(service, "/backup/api/restore", { confirm: true, previewId: "synthetic-preview" });
+    assert.equal(missingPreview.status, 409, JSON.stringify(missingPreview.body));
+    assert.equal(missingPreview.body.code, "PREVIEW_EXPIRED");
     const state = await service.buildState();
-    assert.equal(state.restoreWriteGate.enabled, false);
-    assert.equal(state.restore.writeGateEnabled, false);
-    assert.equal(state.job, null, "闸门拒绝时不得创建任务");
+    assert.equal(state.restoreWriteGate.enabled, true);
+    assert.equal(state.restore.writeGateEnabled, true);
+    assert.equal(state.job, null, "预览/确认拒绝时不得创建任务");
   } finally {
     restoreEnv();
   }

@@ -1,8 +1,6 @@
-// 状态：外部审查曾在 Linux x64/Node 24 执行 r12 包 95/95、Chromium 10/10、本检查 153 pass；
-// r13 原始 Chromium 为 13/15，两项为夹具问题；外部修正临时副本后 15/15（13.428s 长任务）。
-// 这些数字不包含 r15 的 101 项 Node/16 组 Chromium，也不代表本机执行。
-// r15 本机无 Node/Chromium，本检查、>12 秒生产链、P2-1 性能复测与新增用例均未在本机执行；
-// 真机 D 级验收仍未完成。
+// 状态：r16 本机无 Node/Chromium，本检查、Node 105 项、Chromium 16 组和恢复开放路径
+// 均未在本机执行；r15 外部结果只能作为基线，不能算 r16 通过。
+// 真机恢复写入、救援/回滚和完整恢复链仍未验收。
 // 与 tools/check_static.py 做同类结构检查；两者不互相替代。
 import { readFileSync, readdirSync, existsSync, statSync } from "node:fs";
 import { join, dirname } from "node:path";
