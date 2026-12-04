@@ -82,7 +82,13 @@ class BackupLimitsTest(unittest.TestCase):
         self.assertIn("restoreBody.confirm !== true", backup)
         self.assertIn("PREVIEW_EXPIRED", backup)
         self.assertIn("RESTORE_PREVIEW_INVALID", backup)
-        self.assertIn("BACKUP_CORE_MISMATCH", backup)
+        # r17：核心不同不再一律拒绝，而是 preview + 服务端独立跨版本确认；
+        # 核心未知 / 格式不兼容仍 fail closed。
+        self.assertIn("BACKUP_VERSION_UNKNOWN", backup)
+        self.assertIn("BACKUP_FORMAT_INCOMPATIBLE", backup)
+        self.assertIn("CROSS_VERSION_CONFIRM_REQUIRED", backup)
+        self.assertIn("crossVersionConfirm", backup)
+        self.assertNotIn("BACKUP_CORE_MISMATCH", backup)
         client = read("lib/client.js")
         self.assertIn("必须先预览", client)
         self.assertIn("确认恢复", client)

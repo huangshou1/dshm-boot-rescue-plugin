@@ -153,7 +153,7 @@ test("API job snapshot returns true while running and false after done", async (
     const { paths } = makeHome(root);
     const service = createBackupService({}, {});
     service.applyCoexistence({ state: "absent", writeAllowed: true });
-    const started = await post(service, "/backup/api/backup", { kind: "manual" });
+    const started = await post(service, "/backup/api/backup", { kind: "manual", confirm: true });
     assert.equal(started.status, 202, JSON.stringify(started.body));
     assert.ok(started.body.jobId);
     const initial = await waitForJob(service, 20000);
@@ -222,7 +222,7 @@ test("profile resolution: explicit non-default profile is confirmed; missing pro
     process.env.DSHM_PROFILE = "does-not-exist";
     const service = createBackupService({}, {});
     service.applyCoexistence({ state: "absent", writeAllowed: true });
-    const blocked = await post(service, "/backup/api/backup", { kind: "manual" });
+    const blocked = await post(service, "/backup/api/backup", { kind: "manual", confirm: true });
     assert.ok(blocked.status === 423 || blocked.status === 503, JSON.stringify(blocked));
     const state = await service.buildState();
     assert.equal(state.diagnostics.profileConfirmed, false);
@@ -238,7 +238,7 @@ test("verify and inspect are background jobs and still allowed in coexistence re
     const { paths } = makeHome(root);
     const service = createBackupService({}, {});
     service.applyCoexistence({ state: "absent", writeAllowed: true });
-    const started = await post(service, "/backup/api/backup", { kind: "manual" });
+    const started = await post(service, "/backup/api/backup", { kind: "manual", confirm: true });
     assert.equal(started.status, 202);
     const finished = await waitForJob(service, 30000);
     const backupFile = finished.job.result.file;
@@ -246,7 +246,7 @@ test("verify and inspect are background jobs and still allowed in coexistence re
 
     // 进入共存只读：写任务必须拒绝，但 verify/inspect 仍可用
     service.applyCoexistence({ state: "enabled", writeAllowed: false, reason: "synthetic coexistence" });
-    assert.equal((await post(service, "/backup/api/backup", { kind: "manual" })).status, 423);
+    assert.equal((await post(service, "/backup/api/backup", { kind: "manual", confirm: true })).status, 423);
 
     const verifyPost = await post(service, "/backup/api/verify", { file: backupFile });
     assert.equal(verifyPost.status, 202, JSON.stringify(verifyPost.body));

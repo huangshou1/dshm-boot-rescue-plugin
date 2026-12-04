@@ -6,6 +6,8 @@ import os
 import re
 import unittest
 
+from source_probe import bypass_field_used
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(os.path.dirname(HERE))
 
@@ -74,7 +76,13 @@ class R4FixesTest(unittest.TestCase):
         self.assertIn("export function manifestStructuralFact", coex)
         self.assertIn("不支持的 rows 内容", coex)
         self.assertIn("manifestStructuralFact(manifestFact.value)", coex)
-        self.assertNotIn("allowVersionMismatch", read("lib/restore.js") + read("lib/backup-service.js"))
+        # r17：exact/core-mismatch 由服务端独立校验；允许注释里点名“拒绝
+        # allowVersionMismatch”，但不得把它做成可读字段/可提交参数。
+        version_text = read("lib/restore.js") + read("lib/backup-service.js")
+        self.assertFalse(bypass_field_used(version_text, "allowVersionMismatch"))
+        self.assertFalse(bypass_field_used(version_text, "requiresVersionConfirm"))
+        self.assertIn("crossVersionConfirm", read("lib/restore.js"))
+        self.assertIn("CROSS_VERSION_CONFIRM_REQUIRED", read("lib/restore.js") + read("lib/backup-service.js"))
         self.assertIn("util.resolveBackupFileInput", read("lib/restore.js"))
         self.assertIn("util.isAllowedDownloadTarget(paths", read("lib/restore.js"))
         self.assertIn("verifyWrittenContent", read("lib/rescue.js"))

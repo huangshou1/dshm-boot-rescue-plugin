@@ -54,7 +54,7 @@ class NextUiContractTest(unittest.TestCase):
 
     def test_normal_scope_has_no_isPreview_dependency(self):
         client = read("lib/client.js")
-        normal = client[client.find("// ===== dshm-boot-rescue v1.1.0 正常页统一面板"):]
+        normal = client[client.find("// ===== dshm-boot-rescue 正常页统一面板"):]
         self.assertNotIn("isPreview", normal)
         self.assertIn("dshm-sec-selectable", normal)
         self.assertIn("data-role", client)

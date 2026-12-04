@@ -57,17 +57,56 @@ test("unparseable session directory name is not a fresh target", async () => {
   assert.equal(target.fresh, false);
 });
 
-test("core version hard gate: mismatch/unknown never restorable, no allowVersionMismatch bypass", async () => {
+test("r17 version classification: cross-version only for core-mismatch with matching formats; unknown/format-mismatch and allowVersionMismatch bypass stay rejected", async () => {
   const exact = { coreVersion: "0.2.1-rc.2+dshm.73", upstreamDshVersion: "0.2.1-rc.2", sessionFormatVersion: 4, workspaceDomainVersion: 2 };
-  assert.equal(fmt.describeVersionComparison(exact, exact).level, "exact");
-  assert.equal(fmt.describeVersionComparison({ ...exact, coreVersion: "0.2.0" }, exact).level, "core-mismatch");
-  assert.equal(fmt.describeVersionComparison({ ...exact, coreVersion: "unknown" }, exact).level, "unknown");
+  const same = fmt.describeVersionComparison(exact, exact);
+  assert.equal(same.level, "exact");
+  assert.equal(same.restoreMode, "exact");
+  assert.equal(same.crossVersionRequired, false);
+  const coreDiff = fmt.describeVersionComparison({ ...exact, coreVersion: "0.2.0" }, exact);
+  assert.equal(coreDiff.level, "core-mismatch");
+  assert.equal(coreDiff.restoreMode, "cross-version");
+  assert.equal(coreDiff.crossVersionRequired, true);
+  assert.equal(coreDiff.crossVersionAllowed, true);
+  assert.ok(coreDiff.differences.some((item) => item.field === "coreVersion"));
+  const upstreamDiff = fmt.describeVersionComparison({ ...exact, upstreamDshVersion: "0.1.9" }, exact);
+  assert.equal(upstreamDiff.level, "core-mismatch");
+  assert.equal(upstreamDiff.restoreMode, "cross-version");
+  const unknown = fmt.describeVersionComparison({ ...exact, coreVersion: "unknown" }, exact);
+  assert.equal(unknown.level, "unknown");
+  assert.equal(unknown.restoreMode, null);
+  const formatMismatch = fmt.describeVersionComparison({ ...exact, sessionFormatVersion: 3 }, exact);
+  assert.equal(formatMismatch.level, "format-mismatch");
+  assert.equal(formatMismatch.restoreMode, null);
+  assert.equal(formatMismatch.crossVersionAllowed, false);
   const paths = makePaths();
   const runtime = { paths, logger: { info() {}, warn() {}, error() {} } };
-  const internal = { canRestore: true, conflicts: [], versionLevel: "core-mismatch", filePath: join(paths.backupDir, "x.zip") };
+  const internal = {
+    canRestore: true,
+    conflicts: [],
+    versionLevel: "core-mismatch",
+    restoreMode: "cross-version",
+    manifest: { source: { ...exact, coreVersion: "0.2.0" } },
+    filePath: join(paths.backupDir, "x.zip"),
+  };
+  // 只传 allowVersionMismatch 不能获得跨版本权限；confirm 也不能替代 crossVersionConfirm。
   await assert.rejects(
     () => executeRestore(runtime, internal, { allowVersionMismatch: true }),
-    (error) => error && error.code === "BACKUP_CORE_MISMATCH"
+    (error) => error && error.code === "CROSS_VERSION_CONFIRM_REQUIRED"
+  );
+  await assert.rejects(
+    () => executeRestore(runtime, internal, { confirm: true }),
+    (error) => error && error.code === "CROSS_VERSION_CONFIRM_REQUIRED"
+  );
+  // 版本未知：即使显式 crossVersionConfirm 也必须拒绝。
+  await assert.rejects(
+    () =>
+      executeRestore(
+        runtime,
+        { ...internal, versionLevel: "unknown", restoreMode: null, manifest: { source: { ...exact, coreVersion: "unknown" } } },
+        { crossVersionConfirm: true }
+      ),
+    (error) => error && error.code === "BACKUP_VERSION_UNKNOWN"
   );
 });
 

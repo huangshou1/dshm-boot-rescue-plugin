@@ -38,7 +38,7 @@ class StaticCheckTest(unittest.TestCase):
     def test_manifest_structure_no_client_no_deps(self):
         package = json.loads(read("package.json"))
         self.assertEqual(package["name"], "dshm-boot-rescue")
-        self.assertEqual(package["version"], "1.1.0")
+        self.assertEqual(package["version"], "1.2.0")
         self.assertEqual(package["dependencies"], {})
         self.assertNotIn("client", package.get("dsh", {}))
 

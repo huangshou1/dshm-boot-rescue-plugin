@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# dshm-boot-rescue v1.1.0 — 离线静态检查（A 级证据；本机可执行）
+# dshm-boot-rescue v1.2.0 — 离线静态检查（A 级证据；本机可执行）
 #
 # 检查对象：合并版源码候选（不依赖 Node、不安装、不执行插件）。
 # 说明：
@@ -46,6 +46,24 @@ def skip(name, detail=""):
 def read_text(rel):
     with open(os.path.join(ROOT, rel), "r", encoding="utf-8", errors="replace") as fh:
         return fh.read()
+
+
+def bypass_field_used(text, field):
+    """判断源码是否把某个“版本放宽开关”当成可读字段/可提交参数使用。
+
+    r17 允许注释和拒绝提示里点名 allowVersionMismatch（说明它是被拒绝的旁路），
+    但不得把它做成可用请求字段。这里只认真正的字段用法：
+      · obj.allowVersionMismatch
+      · allowVersionMismatch: ... / === / !== / == / != / =>
+      · "allowVersionMismatch" / 'allowVersionMismatch'（JSON key 或字符串键）
+    """
+    escaped = re.escape(field)
+    patterns = (
+        r"\.\s*" + escaped + r"\b",
+        r"\b" + escaped + r"\s*(?::|===|!==|==|!=|=>)",
+        r"[\"']" + escaped + r"[\"']",
+    )
+    return any(re.search(pattern, text) for pattern in patterns)
 
 
 def rel_files():
@@ -219,7 +237,7 @@ def undeclared_identifiers(tree):
 
 
 def main():
-    print("dshm-boot-rescue 1.1.0 static checker")
+    print("dshm-boot-rescue 1.2.0 static checker")
     print("root:", ROOT)
 
     # ---- A1. 包结构与 manifests ----
@@ -231,7 +249,7 @@ def main():
     except Exception as error:
         add("package.json 可解析", False, str(error))
         return finish()
-    add("package 名称/版本", package.get("name") == "dshm-boot-rescue" and package.get("version") == "1.1.0",
+    add("package 名称/版本", package.get("name") == "dshm-boot-rescue" and package.get("version") == "1.2.0",
         "%s@%s" % (package.get("name"), package.get("version")))
     add("ESM/入口", package.get("type") == "module" and package.get("main") == "lib/index.js")
     deps = package.get("dependencies")
@@ -405,10 +423,21 @@ def main():
         "runtime.pendingRestartCleanupPending = runtime.state.pendingRestart === true" in service_text
         and service_text.index("pendingRestartCleanupPending") < service_text.index("applyCoexistence(coexist)")
         and "applyCoexistence" in index_text)
-    add("同核心版本硬门槛（无 allowVersionMismatch/requiresVersionConfirm 旁路）",
-        "allowVersionMismatch" not in service_text and "allowVersionMismatch" not in restore_text
-        and "requiresVersionConfirm" not in service_text and "requiresVersionConfirm" not in restore_text
-        and restore_text.count("BACKUP_CORE_MISMATCH") >= 2 and "BACKUP_CORE_MISMATCH" in service_text)
+    # r17：核心不一致不再一律拒绝（无 BACKUP_CORE_MISMATCH），改为“只读预览 + 服务端
+    # 独立跨版本确认”；核心未知/格式不同/版本未知仍 fail closed。允许注释/拒绝提示里
+    # 点名 allowVersionMismatch，但不得把它做成可读字段或可提交参数。
+    add("r17 跨版本确认服务端独立校验（无 allowVersionMismatch/requiresVersionConfirm 旁路）",
+        not bypass_field_used(service_text + restore_text, "allowVersionMismatch")
+        and not bypass_field_used(service_text + restore_text, "requiresVersionConfirm")
+        and not any("BACKUP_CORE_MISMATCH" in read_text(rel) for rel in runtime)
+        and "crossVersionConfirm" in service_text and "crossVersionConfirm" in restore_text
+        and "CROSS_VERSION_CONFIRM_REQUIRED" in service_text
+        and "CROSS_VERSION_CONFIRM_REQUIRED" in restore_text
+        and "RESTORE_VERSION_CHANGED" in restore_text
+        and "versionTuple" in restore_text
+        and "diffVersionTuples" in format_text
+        and "BACKUP_VERSION_UNKNOWN" in restore_text
+        and "BACKUP_FORMAT_INCOMPATIBLE" in restore_text)
     add("恢复目标严格 fail closed（registry/session 三态 + strictErrors）",
         all(token in restore_text for token in ("targetKnown", "registryReadKnown", "sessionStrictErrors"))
         and "state.targetKnown === false" in format_text)
@@ -534,27 +563,33 @@ def main():
     add("service-down 用例让实际使用的 /state 失败",
         '"/dshm-boot-rescue/state"' in browser_src and "res.writeHead(500" in browser_src)
     index_status = read_text("lib/index.js")
-    add("index.js 中性运行状态：r15 基线、r16 未本机/真机执行；手机/平板/完整链未验收",
+    add("index.js 中性运行状态：r17 候选、本机未执行、真机未执行、完整链未验收",
         all(token in index_status for token in (
-            "r15 外部桌面基线", "r16 恢复路径尚未在本机 Node/Chromium 或真机执行",
-            "手机、平板及完整真实救援/恢复链尚未验收"))
+            "r17 候选", "未在本机执行", "真机验收尚未执行", "未验收"))
         and not any(stale in index_status for stale in (
             "外部复核", "45/45", "尚未完成 openharmony/arm64/jitless 真机 D 级验收")),
         "lib/index.js")
     readme_status = read_text("README.md")
-    add("README 公开限制：r16 恢复开放条件、非 stable、手机/平板未验收、未真实恢复、完整链未闭合",
+    add("README r17 公开限制：1.2.0/r17、跨版本需显式确认、自动基线默认关闭、非 stable、真机未执行",
         all(token in readme_status for token in (
-            "r16", "恢复写入已在代码中开放", "exact", "全新实例", "有效且未过期",
-            "显式确认", "不是 stable 版本", "手机和平板尚未验收", "未执行真实恢复",
-            "完整 rows→Web boot", "完整回滚链", "105", "16"))
+            "1.2.0", "r17", "不是 stable 版本", "跨版本", "crossVersionConfirm",
+            "CROSS_VERSION_CONFIRM_REQUIRED", "BACKUP_VERSION_UNKNOWN",
+            "BACKUP_FORMAT_INCOMPATIBLE", "baseline.enabled", "triggerSource",
+            "真机验收尚未执行", "兼容性验收"))
         and not any(stale in readme_status for stale in (
-            "外部复核", "45/45", "本轮不提供安装指引")),
+            "外部复核", "45/45", "本轮不提供安装指引",
+            "手机和平板尚未验收", "未执行真实恢复")),
         "README.md")
-    add("r16 恢复写入闸门显式开放",
+    add("r17 DESIGN/MIGRATION 说明跨版本显式确认与自动基线默认关闭",
+        all(token in read_text("docs/DESIGN.md") for token in (
+            "跨版本", "baseline.enabled", "crossVersionConfirm"))
+        and all(token in read_text("docs/MIGRATION.md") for token in (
+            "跨版本", "baseline.enabled", "triggerSource")))
+    add("r17 恢复写入闸门显式开放",
         "const RESTORE_WRITE_GATE = Object.freeze({" in read_text("lib/backup-service.js")
         and "enabled: true" in read_text("lib/backup-service.js")
         and "RESTORE_SAFETY_GATE" in read_text("lib/backup-service.js"))
-    add("r16 历史报告/结果目录已移除",
+    add("r17 历史报告/结果目录已移除",
         not os.path.exists(os.path.join(ROOT, "docs/history"))
         and not os.path.exists(os.path.join(ROOT, "FIX_REPORT.md"))
         and not os.path.exists(os.path.join(ROOT, "TEST_REPORT.md")))
@@ -586,11 +621,11 @@ def main():
         and "KNOWN LIMITATION" in chain_src2
         and "ensureProfile" in chain_src2)
     readme_status2 = read_text("README.md")
-    add("README 与 index 状态不要求完全相同句子",
-        "恢复写入已在代码中开放" in readme_status2
-        and "r16 恢复路径尚未在本机 Node/Chromium 或真机执行" in index_status
-        and readme_status2 != index_status)
-    add("r16 文档精简后保留 DESIGN/MIGRATION",
+    add("README 与 index 状态不要求完全相同句子（都不宣称 stable/真机已完成）",
+        readme_status2 != index_status
+        and "r17" in readme_status2 and "不是 stable 版本" in readme_status2
+        and "r17 候选" in index_status and "真机验收尚未执行" in index_status)
+    add("r17 文档精简后保留 DESIGN/MIGRATION",
         os.path.exists(os.path.join(ROOT, "docs/DESIGN.md"))
         and os.path.exists(os.path.join(ROOT, "docs/MIGRATION.md")))
 
@@ -642,6 +677,138 @@ def main():
         and "result3.facts.loaderKnown" in loader_r9)
     add("r9 Python 回归测试存在", os.path.exists(os.path.join(ROOT, "test/python/test_r9_fixes.py")))
 
+    # ---- A8g. r17：跨版本恢复 / 自动基线默认关闭 / 触发来源 / no-fiber / 前端分支 ----
+    fmt_r17 = format_text
+    restore_r17 = restore_text
+    service_r17 = service_text
+    client_r17 = read_text("lib/client.js")
+    backup_r17 = read_text("lib/backup.js")
+    add("r17 版本分类：四字段 + exact/cross-version + 结构化原因/差异（RESTORE_MODE_CROSS_VERSION）",
+        all(token in fmt_r17 for token in (
+            "RESTORE_MODE_EXACT", "RESTORE_MODE_CROSS_VERSION", "RESTORE_VERSION_FIELDS",
+            "CROSS_VERSION_RISK_ITEMS", "crossVersionRisks", "pickVersionFields",
+            "versionTupleOf", "diffVersionTuples",
+            "reasons", "differences", "restoreMode", "crossVersionRequired",
+            "crossVersionAllowed", "coreKnown", "formatsKnown", "formatsMatch"))
+        and '"coreVersion"' in fmt_r17 and '"upstreamDshVersion"' in fmt_r17
+        and '"sessionFormatVersion"' in fmt_r17 and '"workspaceDomainVersion"' in fmt_r17
+        and 'level = "core-mismatch"' in fmt_r17
+        and fmt_r17.count('{ id: "') == 7)
+    add("r17 预览：格式不兼容/版本未知 fail closed，core-mismatch 仅格式一致可预览",
+        'throw util.errorWithCode("BACKUP_FORMAT_INCOMPATIBLE"' in restore_r17
+        and '"BACKUP_VERSION_UNKNOWN"' in restore_r17
+        and 'versionCheck.level === "core-mismatch" && versionCheck.crossVersionAllowed !== true' in restore_r17
+        and all(token in restore_r17 for token in (
+            "crossVersionRequired: crossVersionRequired", "versionLevel: versionCheck.level",
+            "versionWarnings: versionCheck.warnings", "versionDifferences: versionCheck.differences",
+            "versions: { source: sourceVersions, target: targetVersionFields }",
+            "crossVersionRisks", "crossVersionNotice", "versionTuple: fmt.versionTupleOf"))
+        and "核心版本不一致，本次属于跨版本恢复，不属于同版本恢复。" in restore_r17)
+    add("r17 执行：crossVersionConfirm 独立门槛（staging 之前）+ 冻结版本元组逐字段复核",
+        "settings.crossVersionConfirm !== true" in restore_r17
+        and "CROSS_VERSION_CONFIRM_REQUIRED" in restore_r17
+        and "fmt.diffVersionTuples(frozenTuple, tupleNow)" in restore_r17
+        and "RESTORE_VERSION_CHANGED" in restore_r17
+        and restore_r17.index("CROSS_VERSION_CONFIRM_REQUIRED") < restore_r17.index("await util.ensureDir(paths.stagingRoot)")
+        and all(token in restore_r17 for token in (
+            "restoreMode: restoreMode",
+            "crossVersion: restoreMode === fmt.RESTORE_MODE_CROSS_VERSION",
+            "sourceVersions:", "targetVersions:", "stage: stage", 'stage: "done"'))
+        and "此结果不代表目标核心已通过兼容性验收" in restore_r17)
+    add("r17 HTTP restore：缺 crossVersionConfirm → CROSS_VERSION_CONFIRM_REQUIRED（不建任务/不删预览）",
+        "restoreBody.crossVersionConfirm === true" in service_r17
+        and "CROSS_VERSION_CONFIRM_REQUIRED" in service_r17
+        and service_r17.index("CROSS_VERSION_CONFIRM_REQUIRED") < service_r17.index('var jobId2 = startJob(runtime, "restore"')
+        and service_r17.index("CROSS_VERSION_CONFIRM_REQUIRED") < service_r17.index("delete runtime.previews[restoreBody.previewId]")
+        and 'internal.versionLevel === "format-mismatch" ? "BACKUP_FORMAT_INCOMPATIBLE" : "BACKUP_VERSION_UNKNOWN"' in service_r17
+        and not bypass_field_used(service_r17 + restore_r17, "allowVersionMismatch")
+        and not bypass_field_used(service_r17 + restore_r17, "requiresVersionConfirm"))
+    add("r17 公开备份接口仅 manual + confirm:true（BACKUP_KIND_NOT_ALLOWED/CONFIRM_REQUIRED）",
+        "BACKUP_KIND_NOT_ALLOWED" in service_r17
+        and 'requestedKind !== "manual"' in service_r17
+        and "body.confirm !== true" in service_r17
+        and '"CONFIRM_REQUIRED"' in service_r17
+        and "TRIGGER_SOURCES.USER_MANUAL" in service_r17)
+    add("r17 紧急备份 origin 两值映射 + INVALID_ORIGIN",
+        "INVALID_ORIGIN" in service_r17
+        and 'origin !== "normal"' in service_r17 and 'origin !== "failure-page"' in service_r17
+        and "TRIGGER_SOURCES.USER_EMERGENCY_NORMAL" in service_r17
+        and "TRIGGER_SOURCES.USER_EMERGENCY_FAILURE_PAGE" in service_r17)
+    add("r17 自动基线默认关闭：DEFAULT_CONFIG baseline.enabled=false，仅显式 true 调度",
+        "baseline: { enabled: false," in service_r17
+        and "config.baseline.enabled = raw.baseline.enabled === true;" in service_r17
+        and "if (!existsSync(paths.configPath)) return config;" in service_r17
+        and service_r17.count("runtime.config.baseline.enabled !== true") >= 2
+        and "if (runtime.config.baseline.enabled !== true) return report;" in service_r17
+        and service_r17.index("if (runtime.config.baseline.enabled !== true) return report;")
+        < service_r17.index('await rotateBackups(runtime, "baseline");'))
+    add("r17 配置损坏 fail closed：自动基线与自动异常抢备暂停、手动仍可用",
+        "function pauseAutoWrites" in service_r17
+        and "config.__autoWritePaused = true;" in service_r17
+        and "export function autoWritesPaused" in service_r17
+        and "配置损坏：跳过自动基线与自动异常抢备（手动备份/手动紧急备份仍可用）" in service_r17
+        and all(token in service_r17 for token in (
+            "__baselineExplicitlyEnabled", "__sourcePresent", "autoWritePaused:", "loadError:")))
+    add("r17 TRIGGER_SOURCES 五来源 + 服务端生成/有界审计 + 日志带 triggerSource",
+        all(('"' + value + '"') in service_r17 for value in (
+            "user-manual", "startup-baseline", "host-loader-failure",
+            "user-emergency-normal", "user-emergency-failure-page"))
+        and "TRIGGER_SOURCES = Object.freeze" in service_r17
+        and "MAX_BACKUP_ORIGINS = 50" in service_r17
+        and "function recordBackupOrigin" in service_r17
+        and "function boundBackupOrigins" in service_r17
+        and service_r17.count("triggerSource=") >= 3)
+    add("r17 备份列表/状态展示触发来源、近期来源与宿主失败诊断",
+        all(token in service_r17 for token in (
+            "triggerSource: origin && origin.triggerSource",
+            "triggerSourceKnown:", "triggerJobId:", "triggerAt:",
+            "recentBackupOrigins(runtime, 10)", "hostFailureDiagnosis:",
+            "baselineConfig:", "emergencyConfig:", "lastTriggerSource:", "lastTriggerAt:"))
+        and "历史备份，来源未记录" in client_r17)
+    add("r17 基线间隔：state 与磁盘最新 baseline 取较新者；手动备份不被轮换删除",
+        "function findLatestBaselineOnDisk" in service_r17
+        and "function baselineIntervalDecision" in service_r17
+        and "state.lastBaseline" in service_r17
+        and "state 与磁盘 baseline 时间不一致（按较近的一次判断）" in service_r17
+        and 'if (kind !== "baseline" && kind !== "emergency") return { removed: [], failed: [] };' in backup_r17)
+    add("r17 loader：仅 fiber.state===3 触发；no-fiber 只写诊断（diagnostic-only）",
+        "fiberState === 3" in service_r17
+        and "const missingFiber = entry.fiber === undefined || entry.fiber === null;" in service_r17
+        and "if (failed) failedEntries.push(suspect);" in service_r17
+        and "if (missingFiber) noFiberEntries.push(suspect);" in service_r17
+        and "failedCount: failedEntries.length" in service_r17
+        and "noFiberCount: noFiberEntries.length" in service_r17
+        and 'decision: "diagnostic-only"' in service_r17
+        and "只有 no-fiber 条目：不触发自动异常抢备" in service_r17
+        and "if (failedEntries.length > 0)" in service_r17)
+    add("r17 前端跨版本：固定危险提示 + 四字段对照 + 风险列表 + 勾选 + 二次确认 + crossVersionConfirm",
+        "核心版本不一致，本次属于跨版本恢复，不属于同版本恢复。" in client_r17
+        and "cross-version-danger" in client_r17
+        and "cross-version-versions" in client_r17
+        and "cross-version-risks" in client_r17
+        and "我已阅读并理解上述跨版本风险" in client_r17
+        and "再次点击确认恢复" in client_r17
+        and '["coreVersion", "upstreamDshVersion", "sessionFormatVersion", "workspaceDomainVersion"]' in client_r17
+        and "restorePayload.crossVersionConfirm = true;" in client_r17)
+    add("r17 前端跨版本确认绑定 previewId+版本元组，更换备份/重预览即清除",
+        "function previewAckKey" in client_r17
+        and "function syncCrossVersionAck" in client_r17
+        and "if (model.crossVersionAckKey !== key) {" in client_r17
+        and 'String((p && p.previewId) || "") + "#"' in client_r17
+        and 'model.crossVersionAck = false; model.crossVersionAckKey = "";' in client_r17)
+    add("r17 前端恢复失败三分支且绝不显示“恢复已完成”；跨版本成功提示兼容性未验收",
+        all(token in client_r17 for token in (
+            "未写入目标：本次恢复失败", "已完整回滚：本次恢复失败",
+            "回滚未完成：目标可能已被部分修改", "失败反馈：绝不显示“恢复已完成”",
+            'result.crossVersion === true || result.restoreMode === "cross-version"',
+            "此结果不代表目标核心已通过兼容性验收")))
+    add("r17 前端手动备份 kind=manual+confirm、紧急备份 origin、自动基线状态与来源诊断",
+        '{ kind: "manual", confirm: true }' in client_r17
+        and '{ origin: "failure-page" }' in client_r17 and '{ origin: "normal" }' in client_r17
+        and "关闭（默认）：不会在启动后自动备份" in client_r17
+        and "已明确开启（config.json 设置了 baseline.enabled=true）" in client_r17
+        and "启动后延迟 " in client_r17 and "hostFailureDiagnosis" in client_r17)
+
     # ---- A9. 文档与测试存在 ----
     for rel in ("README.md", "docs/DESIGN.md", "docs/MIGRATION.md",
                 "test/python/test_materials_incident_fixture.py",
@@ -652,6 +819,7 @@ def main():
                 "test/python/test_r7_fixes.py",
                 "test/python/test_r8_fixes.py",
                 "test/python/test_r9_fixes.py",
+                "test/python/test_r17_fixes.py",
                 "test/node/incident-regression-chain.test.mjs",
                 "test/node/restore-open.test.mjs",
                 "test/browser/dom-mount.test.mjs",

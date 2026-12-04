@@ -1718,3 +1718,659 @@ test("r14 timeout rejects different jobId B states and stops after A completes",
     try { rmSync(browserInfo.userDataDir, { recursive: true, force: true }); } catch (_) { /* ignore */ }
   }
 });
+
+
+// ── r17: 跨版本恢复预览/确认失效/同版本预览/结果反馈 + 自动基线状态 ──
+// 全部使用合成 fixture（合成备份名、合成路径、合成版本号）；不读取真实 sessions/attachments/
+// profile/备份。断言只针对 DOM 元素/属性/文本，不匹配整段源码。
+// 本机没有 Chromium，因此这些用例只写不跑：CHROME_BIN 未设置时一律 t.skip。
+
+const R17_BACKUP_FILE = "/synthetic/backups/synthetic-cross.zip";
+const R17_CROSS_DANGER_TEXT = "核心版本不一致，本次属于跨版本恢复，不属于同版本恢复。";
+const R17_CROSS_SUCCESS_NOTICE = "跨版本恢复写入及文件复验成功。此结果不代表目标核心已通过兼容性验收。必须立即冷重启，并在重启后核对会话、工作区、附件和文件。";
+const R17_CROSS_RISK_MARKERS = [
+  "跨版本风险一：会话可能无法打开",
+  "跨版本风险二：工作区信息可能无法识别",
+  "跨版本风险三：附件引用关系可能失效",
+  "跨版本风险四：不恢复插件程序与凭据",
+  "跨版本风险五：文件复验成功不代表兼容性验收",
+  "跨版本风险六：冷启动后可能出现数据缺失",
+  "跨版本风险七：中途失败不保证完整回滚",
+];
+
+function r17VersionTuple(prefix) {
+  return {
+    coreVersion: prefix + "-core-AAAA",
+    upstreamDshVersion: prefix + "-upstream-AAAA",
+    sessionFormatVersion: prefix + "-session-AAAA",
+    workspaceDomainVersion: prefix + "-workspace-AAAA",
+  };
+}
+
+function r17CrossPreview(overrides = {}) {
+  const preview = {
+    file: R17_BACKUP_FILE,
+    manifest: { kind: "manual", createdAt: "2026-12-04T00:00:00.000Z" },
+    size: 2048,
+    sha256: "d".repeat(64),
+    counts: { sessions: 1, restorableSessions: 1, workspaces: 1, workspaceFiles: 2, attachments: 3 },
+    targetFresh: true,
+    canRestore: true,
+    conflicts: [],
+    restoreMode: "cross-version",
+    versionLevel: "core-mismatch",
+    crossVersionRequired: true,
+    versions: {
+      source: {
+        coreVersion: "source-core-AAAA",
+        upstreamDshVersion: "source-upstream-AAAA",
+        sessionFormatVersion: "source-session-AAAA",
+        workspaceDomainVersion: "source-workspace-AAAA",
+      },
+      target: {
+        coreVersion: "target-core-BBBB",
+        upstreamDshVersion: "target-upstream-BBBB",
+        sessionFormatVersion: "target-session-BBBB",
+        workspaceDomainVersion: "target-workspace-BBBB",
+      },
+    },
+    crossVersionRisks: R17_CROSS_RISK_MARKERS.map(function (text) { return { text: text }; }),
+    previewId: "preview-cross-1",
+  };
+  return Object.assign(preview, overrides || {});
+}
+
+function r17ExactPreview(overrides = {}) {
+  const same = r17VersionTuple("same");
+  const preview = {
+    file: "/synthetic/backups/synthetic-exact.zip",
+    manifest: { kind: "manual", createdAt: "2026-12-04T00:00:00.000Z" },
+    size: 2048,
+    sha256: "e".repeat(64),
+    counts: { sessions: 1, restorableSessions: 1, workspaces: 1, workspaceFiles: 2, attachments: 3 },
+    targetFresh: true,
+    canRestore: true,
+    conflicts: [],
+    restoreMode: "exact",
+    versionLevel: "exact",
+    crossVersionRequired: false,
+    versions: { source: Object.assign({}, same), target: Object.assign({}, same) },
+    crossVersionRisks: [],
+    previewId: "preview-exact-1",
+  };
+  return Object.assign(preview, overrides || {});
+}
+
+function r17BackupItem(overrides = {}) {
+  return Object.assign({
+    name: "synthetic-cross.zip",
+    file: R17_BACKUP_FILE,
+    kind: "manual",
+    createdAt: "2026-12-04T00:00:00.000Z",
+    size: 2048,
+    verified: false,
+  }, overrides || {});
+}
+
+/** 备份状态载荷：/state 的 backup 与 /backup/api/state 顶层同形，前端两种入口共用。 */
+function r17BackupPayload(control, options) {
+  return {
+    ok: true,
+    writeAllowed: true,
+    backupDir: "/synthetic/backups",
+    core: { coreVersion: "synthetic-core-1", nodeVersion: "22.17.0" },
+    backups: control.backups,
+    job: control.job || null,
+    restoreWriteGate: { enabled: true, reason: "" },
+    restore: { pendingRestart: control.restorePendingRestart === true, lastResult: control.restoreLast || null },
+    coexistence: { state: "absent", writeAllowed: true },
+    baselineConfig: control.baselineConfig || null,
+    baseline: options.baseline || null,
+    lastManual: null,
+    emergency: null,
+    hostFailureDiagnosis: control.hostFailureDiagnosis || null,
+  };
+}
+
+function r17PageState(control, options) {
+  const backup = r17BackupPayload(control, options);
+  return {
+    ok: true,
+    version: "1.2.0",
+    generatedAt: new Date().toISOString(),
+    mode: "rows",
+    writable: true,
+    readOnlyReason: "",
+    warning: "",
+    rowsPath: "/synthetic/.dshm-plugin-rows.yml",
+    profileDir: "/synthetic/profile",
+    entries: [],
+    rescueRows: [],
+    counts: { entries: 0, actionable: 0, rescue: 0 },
+    diagnostics: {},
+    backup: backup,
+    coexistence: backup.coexistence,
+  };
+}
+
+/**
+ * 复用现有 CDP/fixture 模式：合成健康页 + client.js + 可变的 Host 控制面。
+ * control
+ *   previews[]       每次 POST /backup/api/inspect 依序取一条（越界取最后一条），
+ *                    便于“重预览后 previewId/版本字段变化”的确认失效场景。
+ *   restoreLast      最近一次恢复结果（渲染结果反馈四支）。
+ *   baselineConfig   buildState().baselineConfig 的合成值。
+ *   hostFailureDiagnosis  宿主失败诊断卡片的合成值。
+ */
+function startRestoreFixtureServer(options = {}) {
+  const requests = [];
+  const posts = [];
+  const control = {
+    backups: Array.isArray(options.backups) ? options.backups : [],
+    previews: Array.isArray(options.previews) ? options.previews : [],
+    previewIndex: 0,
+    inspectCount: 0,
+    job: null,
+    restoreLast: options.restoreLast || null,
+    restorePendingRestart: options.restorePendingRestart === true,
+    baselineConfig: options.baselineConfig || null,
+    hostFailureDiagnosis: options.hostFailureDiagnosis || null,
+  };
+  const server = createServer((req, res) => {
+    requests.push({ method: req.method, url: req.url });
+    const url = new URL(req.url || "/", "http://127.0.0.1");
+    const send = (value, status = 200) => {
+      res.writeHead(status, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" });
+      res.end(JSON.stringify(value));
+    };
+    const readBody = (done) => {
+      const chunks = [];
+      req.on("data", (chunk) => chunks.push(chunk));
+      req.on("end", () => {
+        let body = null;
+        try {
+          body = chunks.length ? JSON.parse(Buffer.concat(chunks).toString("utf8")) : null;
+        } catch (error) {
+          body = { __parseError: String(error && error.message ? error.message : error) };
+        }
+        done(body);
+      });
+    };
+    if (url.pathname === "/client.js") {
+      res.writeHead(200, { "content-type": "application/javascript; charset=utf-8" });
+      res.end(CLIENT_JS);
+      return;
+    }
+    if (url.pathname === "/") {
+      res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
+      res.end(interactionPageHtml("healthy"));
+      return;
+    }
+    if (url.pathname === "/dshm-boot-rescue/health") {
+      send({ ok: true, version: "1.2.0" });
+      return;
+    }
+    if (url.pathname === "/dshm-boot-rescue/state") {
+      send(r17PageState(control, options));
+      return;
+    }
+    if (url.pathname === "/dshm-boot-rescue/backup/api/state") {
+      send(r17BackupPayload(control, options));
+      return;
+    }
+    if (url.pathname === "/dshm-boot-rescue/backup/api/inspect" && req.method === "POST") {
+      readBody((body) => {
+        posts.push({ path: url.pathname, body: body });
+        control.inspectCount += 1;
+        const source = control.previews.length
+          ? control.previews[Math.min(control.previewIndex, control.previews.length - 1)]
+          : null;
+        control.previewIndex += 1;
+        const previewId = source && source.previewId ? String(source.previewId) : "";
+        const jobId = "inspect-synthetic-" + control.inspectCount;
+        control.job = source
+          ? {
+              id: jobId,
+              kind: "inspect",
+              running: false,
+              readOnly: true,
+              phase: "done",
+              percent: 100,
+              message: "预览完成",
+              result: { preview: source, previewId: previewId },
+            }
+          : null;
+        send({ ok: true, jobId: jobId, poll: "state" }, 202);
+      });
+      return;
+    }
+    if (url.pathname === "/dshm-boot-rescue/backup/api/restore" && req.method === "POST") {
+      readBody((body) => {
+        posts.push({ path: url.pathname, body: body });
+        control.job = { id: "restore-synthetic", kind: "restore", running: false, phase: "done", percent: 100, message: "恢复完成" };
+        send({ ok: true, jobId: "restore-synthetic" }, 202);
+      });
+      return;
+    }
+    if (url.pathname === "/dshm-boot-rescue/backup/api/backup" && req.method === "POST") {
+      readBody((body) => {
+        posts.push({ path: url.pathname, body: body });
+        send({ ok: true, jobId: "backup-synthetic" });
+      });
+      return;
+    }
+    if (url.pathname === "/dshm-boot-rescue/backup/api/emergency" && req.method === "POST") {
+      readBody((body) => {
+        posts.push({ path: url.pathname, body: body });
+        send({ ok: true, started: true, jobId: "emergency-synthetic" });
+      });
+      return;
+    }
+    send({ ok: false, error: "not found" }, 404);
+  });
+  server.requests = requests;
+  server.posts = posts;
+  server.control = control;
+  return new Promise((resolve) => server.listen(0, "127.0.0.1", () => resolve({
+    server: server,
+    url: "http://127.0.0.1:" + server.address().port,
+    requests: requests,
+    posts: posts,
+    control: control,
+  })));
+}
+
+async function withR17Chromium(t, label, run) {
+  if (!CHROME_BIN) { t.skip("CHROMIUM_BIN 未设置：本机无真实 Chromium，未执行 " + label); return; }
+  const browserInfo = await launchChromium();
+  if (!browserInfo) { t.skip("Chromium unavailable"); return; }
+  const browser = createCdpClient(browserInfo.wsUrl);
+  await browser.ready;
+  try {
+    await run(browser);
+  } finally {
+    try { browser.ws.close(); } catch (_) { /* ignore */ }
+    try { browserInfo.child.kill("SIGKILL"); } catch (_) { /* ignore */ }
+    try { rmSync(browserInfo.userDataDir, { recursive: true, force: true }); } catch (_) { /* ignore */ }
+  }
+}
+
+async function openR17BackupPanel(browser, fixture) {
+  const page = await openPage(browser, fixture.url + "/");
+  await wait(2200);
+  assert.equal(await clickBySelector(page, "[data-dshm-security-launcher]"), true, "健康页必须出现安全中心启动器");
+  await wait(500);
+  assert.equal(await clickBySelector(page, ".dshm-sec-tab:nth-child(2)"), true, "必须能打开备份/恢复页");
+  await wait(400);
+  return page;
+}
+
+function clickButtonWithText(page, text) {
+  return evaluate(page, "(function(){var list=[].slice.call(document.querySelectorAll('button'));for(var i=0;i<list.length;i+=1){if(list[i].textContent.trim()===" + JSON.stringify(text) + "){list[i].click();return true;}}return false;})()");
+}
+
+async function readButtonWithText(page, text) {
+  const raw = await evaluate(page, "(function(){var list=[].slice.call(document.querySelectorAll('button'));for(var i=0;i<list.length;i+=1){if(list[i].textContent.trim()===" + JSON.stringify(text) + ")return JSON.stringify({disabled:list[i].disabled===true,text:list[i].textContent.trim()});}return null;})()");
+  return raw ? JSON.parse(raw) : null;
+}
+
+function clickCrossAck(page) {
+  return evaluate(page, "(function(){var a=document.querySelector('[data-act=cross-version-ack]');if(!a)return false;a.click();return true;})()");
+}
+
+async function readCrossPreviewDom(page) {
+  const raw = await evaluate(page,
+    "(function(){" +
+      "var danger=document.querySelector('[data-role=cross-version-danger]');" +
+      "var versions=document.querySelector('[data-role=cross-version-versions]');" +
+      "var risks=document.querySelector('[data-role=cross-version-risks]');" +
+      "var ack=document.querySelector('[data-act=cross-version-ack]');" +
+      "return JSON.stringify({" +
+        "danger:danger?danger.textContent:null," +
+        "versionText:versions?versions.textContent:''," +
+        "versionRows:versions?versions.querySelectorAll('.dshm-sec-sub').length:0," +
+        "riskCount:risks?risks.querySelectorAll('.dshm-sec-sub').length:0," +
+        "riskText:risks?risks.textContent:''," +
+        "ackExists:!!ack," +
+        "ackChecked:ack?ack.checked===true:null" +
+      "});" +
+    "})()");
+  return raw ? JSON.parse(raw) : null;
+}
+
+function readSelectorText(page, selector) {
+  return evaluate(page, "(function(){var n=document.querySelector(" + JSON.stringify(selector) + ");return n?n.textContent:'';})()");
+}
+
+function r17PanelText(page) {
+  return evaluate(page, "(function(){var n=document.querySelector('.dshm-sec-panel');return n?n.textContent:'';})()");
+}
+
+async function waitForSelector(page, selector, timeoutMs) {
+  const deadline = Date.now() + (timeoutMs || 8000);
+  while (Date.now() < deadline) {
+    const found = await evaluate(page, "(function(){return !!document.querySelector(" + JSON.stringify(selector) + ");})()");
+    if (found) return true;
+    await wait(120);
+  }
+  return false;
+}
+
+async function waitForPanelText(page, needle, timeoutMs) {
+  const deadline = Date.now() + (timeoutMs || 8000);
+  let text = "";
+  while (Date.now() < deadline) {
+    text = String(await r17PanelText(page));
+    if (text.indexOf(needle) !== -1) return text;
+    await wait(120);
+  }
+  return text;
+}
+
+function r17RestorePosts(fixture) {
+  return fixture.posts.filter((item) => item.path === "/dshm-boot-rescue/backup/api/restore");
+}
+
+test("r17 跨版本预览：危险提示、四项版本对照、7 条风险与二次确认", { timeout: 240000 }, async (t) => {
+  await withR17Chromium(t, "r17 跨版本预览测试", async (browser) => {
+    const fixture = await startRestoreFixtureServer({
+      backups: [r17BackupItem()],
+      previews: [r17CrossPreview()],
+    });
+    let page = null;
+    try {
+      page = await openR17BackupPanel(browser, fixture);
+      assert.equal(await clickButtonWithText(page, "预览"), true, "备份列表必须有预览入口");
+      assert.equal(await waitForSelector(page, "[data-role=cross-version-danger]", 15000), true, "跨版本预览必须出现危险提示");
+      const dom = await readCrossPreviewDom(page);
+      assert.equal(dom.danger, R17_CROSS_DANGER_TEXT, "危险提示必须是固定原文");
+      assert.equal(dom.versionRows, 4, "版本对照必须四项");
+      assert.ok(dom.versionText.indexOf("版本对照（来源 → 目标）") !== -1, "版本对照卡片必须有标题");
+      assert.ok(dom.versionText.indexOf("核心版本：source-core-AAAA → target-core-BBBB") !== -1, "核心版本对照");
+      assert.ok(dom.versionText.indexOf("上游 DSH 版本：source-upstream-AAAA → target-upstream-BBBB") !== -1, "上游 DSH 版本对照");
+      assert.ok(dom.versionText.indexOf("会话格式版本：source-session-AAAA → target-session-BBBB") !== -1, "会话格式版本对照");
+      assert.ok(dom.versionText.indexOf("工作区格式版本：source-workspace-AAAA → target-workspace-BBBB") !== -1, "工作区格式版本对照");
+      assert.equal(dom.riskCount, 7, "必须渲染全部 7 条跨版本风险");
+      for (const marker of R17_CROSS_RISK_MARKERS) {
+        assert.ok(dom.riskText.indexOf(marker) !== -1, "缺少风险：" + marker);
+      }
+      assert.equal(dom.ackExists, true, "必须存在跨版本风险复选框");
+      assert.equal(dom.ackChecked, false, "复选框默认必须未勾选");
+      const confirmBefore = await readButtonWithText(page, "确认跨版本恢复");
+      assert.ok(confirmBefore, "必须存在跨版本确认按钮");
+      assert.equal(confirmBefore.disabled, true, "未勾选风险时确认按钮必须 disabled");
+      await clickButtonWithText(page, "确认跨版本恢复");
+      await wait(400);
+      assert.equal(r17RestorePosts(fixture).length, 0, "未勾选时点击确认不得 POST");
+      // 勾选后才允许第一次点击（arm），第二次点击才真正提交。
+      assert.equal(await clickCrossAck(page), true, "必须能勾选跨版本风险");
+      await wait(300);
+      const armedFalse = await readButtonWithText(page, "确认跨版本恢复");
+      assert.ok(armedFalse, "勾选后确认按钮文案应保持“确认跨版本恢复”");
+      assert.equal(armedFalse.disabled, false, "勾选风险后确认按钮必须可用");
+      assert.equal(await clickButtonWithText(page, "确认跨版本恢复"), true);
+      await wait(300);
+      assert.equal(r17RestorePosts(fixture).length, 0, "第一次点击只 arm，不得 POST");
+      const armedTrue = await readButtonWithText(page, "再次点击确认恢复");
+      assert.ok(armedTrue, "第一次点击后按钮文案必须变为“再次点击确认恢复”");
+      assert.equal(armedTrue.disabled, false, "二次确认按钮必须可用");
+      assert.equal(await clickButtonWithText(page, "再次点击确认恢复"), true);
+      await wait(800);
+      const restorePosts = r17RestorePosts(fixture);
+      assert.equal(restorePosts.length, 1, "第二次点击必须且只 POST 一次");
+      assert.deepEqual(restorePosts[0].body, {
+        confirm: true,
+        previewId: "preview-cross-1",
+        crossVersionConfirm: true,
+      }, "跨版本恢复请求体必须显式带 confirm 与 crossVersionConfirm");
+    } finally {
+      if (page) await closePage(page);
+      await closeFixtureServer(fixture.server);
+    }
+  });
+});
+
+test("r17 跨版本确认失效：previewId/版本字段变化后必须重新勾选并二次点击", { timeout: 240000 }, async (t) => {
+  await withR17Chromium(t, "r17 跨版本确认失效测试", async (browser) => {
+    // 第二次预览由 fixture 返回不同 previewId + 不同版本元组，模拟“换备份/重预览/版本变化”。
+    const secondPreview = r17CrossPreview({
+      previewId: "preview-cross-2",
+      versions: {
+        source: {
+          coreVersion: "source-core-AAAA",
+          upstreamDshVersion: "source-upstream-AAAA",
+          sessionFormatVersion: "source-session-AAAA",
+          workspaceDomainVersion: "source-workspace-AAAA",
+        },
+        target: {
+          coreVersion: "target-core-CCCC",
+          upstreamDshVersion: "target-upstream-CCCC",
+          sessionFormatVersion: "target-session-CCCC",
+          workspaceDomainVersion: "target-workspace-CCCC",
+        },
+      },
+    });
+    const fixture = await startRestoreFixtureServer({
+      backups: [r17BackupItem()],
+      previews: [r17CrossPreview(), secondPreview],
+    });
+    let page = null;
+    try {
+      page = await openR17BackupPanel(browser, fixture);
+      assert.equal(await clickButtonWithText(page, "预览"), true);
+      assert.equal(await waitForSelector(page, "[data-role=cross-version-danger]", 15000), true);
+      assert.equal(await clickCrossAck(page), true, "必须能勾选跨版本风险");
+      await wait(300);
+      assert.equal(await clickButtonWithText(page, "确认跨版本恢复"), true);
+      await wait(300);
+      assert.ok(await readButtonWithText(page, "再次点击确认恢复"), "第一次点击后应进入二次确认状态");
+      assert.equal(r17RestorePosts(fixture).length, 0, "arm 阶段不得 POST");
+      // 回到列表后重新预览：fixture 返回新的 previewId/版本元组。
+      assert.equal(await clickButtonWithText(page, "返回备份列表"), true, "预览页必须有返回备份列表按钮");
+      await wait(400);
+      assert.equal(await evaluate(page, "document.querySelectorAll('[data-role=cross-version-danger]').length"), 0, "返回列表后不应残留预览视图");
+      assert.ok(await readButtonWithText(page, "预览"), "返回列表后必须能再次预览");
+      assert.equal(await clickButtonWithText(page, "预览"), true);
+      assert.equal(await waitForSelector(page, "[data-role=cross-version-danger]", 15000), true, "第二次预览必须重新进入跨版本预览");
+      const dom = await readCrossPreviewDom(page);
+      assert.ok(dom.versionText.indexOf("target-workspace-CCCC") !== -1, "第二次预览必须显示新的版本元组");
+      assert.equal(dom.ackChecked, false, "previewId/版本变化后复选框必须回到未勾选");
+      const confirmAfterChange = await readButtonWithText(page, "确认跨版本恢复");
+      assert.ok(confirmAfterChange, "确认按钮必须存在");
+      assert.equal(confirmAfterChange.disabled, true, "确认已失效时必须重新勾选才能提交");
+      await clickButtonWithText(page, "确认跨版本恢复");
+      await wait(400);
+      assert.equal(r17RestorePosts(fixture).length, 0, "确认失效后点击不得 POST");
+      // 重新勾选 + 再次二次点击，请求体必须绑定新的 previewId。
+      assert.equal(await clickCrossAck(page), true);
+      await wait(300);
+      assert.equal(await clickButtonWithText(page, "确认跨版本恢复"), true);
+      await wait(300);
+      assert.equal(r17RestorePosts(fixture).length, 0, "重新勾选后的第一次点击仍只 arm");
+      assert.ok(await readButtonWithText(page, "再次点击确认恢复"));
+      assert.equal(await clickButtonWithText(page, "再次点击确认恢复"), true);
+      await wait(800);
+      const restorePosts = r17RestorePosts(fixture);
+      assert.equal(restorePosts.length, 1, "重新确认后必须且只 POST 一次");
+      assert.deepEqual(restorePosts[0].body, {
+        confirm: true,
+        previewId: "preview-cross-2",
+        crossVersionConfirm: true,
+      }, "重新确认必须绑定新的 previewId");
+    } finally {
+      if (page) await closePage(page);
+      await closeFixtureServer(fixture.server);
+    }
+  });
+});
+
+test("r17 同版本预览：不出现危险提示且请求体不含 crossVersionConfirm", { timeout: 180000 }, async (t) => {
+  await withR17Chromium(t, "r17 同版本预览测试", async (browser) => {
+    const fixture = await startRestoreFixtureServer({
+      backups: [r17BackupItem({ name: "synthetic-exact.zip", file: "/synthetic/backups/synthetic-exact.zip" })],
+      previews: [r17ExactPreview()],
+    });
+    let page = null;
+    try {
+      page = await openR17BackupPanel(browser, fixture);
+      assert.equal(await clickButtonWithText(page, "预览"), true);
+      assert.equal(await waitForSelector(page, "[data-role=job-card]", 15000), true, "预览任务应出现任务卡片");
+      assert.equal(await waitForSelector(page, "button.dshm-sec-btn-danger", 15000), true, "同版本预览也必须能进入恢复确认");
+      const dom = await readCrossPreviewDom(page);
+      assert.equal(dom.danger, null, "同版本预览不得出现跨版本危险提示");
+      assert.equal(dom.ackExists, false, "同版本预览不得出现跨版本风险复选框");
+      assert.equal(await evaluate(page, "document.querySelectorAll('[data-role=cross-version-risks]').length"), 0, "同版本预览不得出现跨版本风险列表");
+      assert.equal(await evaluate(page, "document.querySelectorAll('[data-role=cross-version-versions]').length"), 0, "同版本预览不得出现跨版本版本对照");
+      const confirm = await readButtonWithText(page, "确认恢复");
+      assert.ok(confirm, "同版本预览必须存在确认恢复按钮");
+      assert.equal(confirm.disabled, false, "同版本预览确认按钮必须可用");
+      assert.equal(await clickButtonWithText(page, "确认恢复"), true);
+      await wait(300);
+      assert.equal(r17RestorePosts(fixture).length, 0, "同版本第一次点击只 arm");
+      assert.ok(await readButtonWithText(page, "再次点击确认恢复"));
+      assert.equal(await clickButtonWithText(page, "再次点击确认恢复"), true);
+      await wait(800);
+      const restorePosts = r17RestorePosts(fixture);
+      assert.equal(restorePosts.length, 1, "同版本恢复必须且只 POST 一次");
+      assert.equal(Object.prototype.hasOwnProperty.call(restorePosts[0].body, "crossVersionConfirm"), false, "同版本请求体不得包含 crossVersionConfirm");
+      assert.deepEqual(restorePosts[0].body, { confirm: true, previewId: "preview-exact-1" }, "同版本请求体只带 confirm 与 previewId");
+    } finally {
+      if (page) await closePage(page);
+      await closeFixtureServer(fixture.server);
+    }
+  });
+});
+
+test("r17 恢复结果四支反馈：成功跨版本提示 / 未写入 / 已回滚 / 回滚未完成", { timeout: 240000 }, async (t) => {
+  await withR17Chromium(t, "r17 恢复结果反馈测试", async (browser) => {
+    const fixture = await startRestoreFixtureServer({
+      backups: [r17BackupItem()],
+      restoreLast: {
+        ok: true,
+        restoreMode: "cross-version",
+        crossVersion: true,
+        needsColdRestart: true,
+        counts: { sessions: 2, workspaces: 1, workspaceFiles: 3, attachments: 4 },
+        crossVersionNotice: R17_CROSS_SUCCESS_NOTICE,
+      },
+    });
+    let page = null;
+    try {
+      page = await openR17BackupPanel(browser, fixture);
+      let text = await waitForPanelText(page, "最近一次恢复结果", 10000);
+      assert.ok(text.indexOf("最近一次恢复结果") !== -1, "成功结果必须显示恢复结果卡片");
+      assert.ok(text.indexOf(R17_CROSS_SUCCESS_NOTICE) !== -1, "成功结果必须显示跨版本提示原文");
+      assert.match(text, /必须立即冷重启/);
+      assert.ok(text.indexOf("恢复已完成") !== -1, "成功分支允许显示恢复已完成");
+      // 分支二：ok:false + noTargetChanges（未写目标）
+      fixture.control.restoreLast = {
+        ok: false,
+        code: "SYNTHETIC_NO_TARGET_CHANGES",
+        error: "合成失败：未写目标",
+        noTargetChanges: true,
+        rolledBack: false,
+      };
+      assert.equal(await clickBySelector(page, "[data-role=backup-refresh]"), true);
+      text = await waitForPanelText(page, "未写入目标", 10000);
+      assert.match(text, /恢复失败/);
+      assert.ok(text.indexOf("未写入目标") !== -1, "必须明确未写入目标");
+      assert.equal(text.indexOf("恢复已完成"), -1, "ok!==true 时页面不得出现“恢复已完成”");
+      // 分支三：ok:false + rolledBack:true（已完整回滚）
+      fixture.control.restoreLast = {
+        ok: false,
+        code: "SYNTHETIC_ROLLED_BACK",
+        error: "合成失败：已回滚",
+        rolledBack: true,
+        noTargetChanges: false,
+      };
+      assert.equal(await clickBySelector(page, "[data-role=backup-refresh]"), true);
+      text = await waitForPanelText(page, "已完整回滚", 10000);
+      assert.match(text, /恢复失败/);
+      assert.ok(text.indexOf("已完整回滚") !== -1, "必须明确已完整回滚");
+      assert.equal(text.indexOf("恢复已完成"), -1, "已回滚的失败分支不得出现“恢复已完成”");
+      // 分支四：ok:false + 回滚未完成（rollbackFailures/registrySnapshotPath/needsColdRestart）
+      fixture.control.restoreLast = {
+        ok: false,
+        code: "SYNTHETIC_ROLLBACK_INCOMPLETE",
+        error: "合成失败：回滚未完成",
+        rolledBack: false,
+        noTargetChanges: false,
+        rollbackFailures: [{ path: "/synthetic/target/sessions/synthetic-a.jsonl", error: "synthetic unlink denied" }],
+        registrySnapshotPath: "/synthetic/registry-snapshot.json",
+        needsColdRestart: true,
+      };
+      assert.equal(await clickBySelector(page, "[data-role=backup-refresh]"), true);
+      text = await waitForPanelText(page, "回滚未完成", 10000);
+      assert.match(text, /恢复失败/);
+      assert.ok(text.indexOf("回滚未完成") !== -1, "必须明确回滚未完成");
+      assert.ok(text.indexOf("/synthetic/target/sessions/synthetic-a.jsonl") !== -1, "必须列出回滚失败路径");
+      assert.ok(text.indexOf("synthetic unlink denied") !== -1, "必须显示回滚失败原因");
+      assert.ok(text.indexOf("/synthetic/registry-snapshot.json") !== -1, "必须显示恢复前 registry 快照路径");
+      assert.match(text, /必须立即冷重启/);
+      assert.equal(text.indexOf("恢复已完成"), -1, "回滚未完成时不得出现“恢复已完成”");
+    } finally {
+      if (page) await closePage(page);
+      await closeFixtureServer(fixture.server);
+    }
+  });
+});
+
+test("r17 自动基线状态与触发来源：关闭默认/明确开启/历史备份未记录", { timeout: 180000 }, async (t) => {
+  await withR17Chromium(t, "r17 自动基线状态测试", async (browser) => {
+    const fixture = await startRestoreFixtureServer({
+      backups: [r17BackupItem({ name: "synthetic-history.zip", file: "/synthetic/backups/synthetic-history.zip" })],
+      baselineConfig: {
+        enabled: false,
+        explicitlyEnabled: false,
+        delayMs: 60000,
+        minIntervalMs: 3600000,
+        sourcePresent: true,
+        autoWritePaused: false,
+        lastTriggerSource: "",
+        lastTriggerAt: null,
+      },
+      hostFailureDiagnosis: {
+        decision: "diagnostic-only",
+        reason: "synthetic no-fiber",
+        noFiberEntries: [{ name: "synthetic-plugin", state: 0 }],
+      },
+    });
+    let page = null;
+    try {
+      page = await openR17BackupPanel(browser, fixture);
+      let text = await waitForPanelText(page, "关闭（默认）", 10000);
+      const baselineCard = await readSelectorText(page, "[data-role=baseline-status]");
+      assert.equal(await evaluate(page, "document.querySelectorAll('[data-role=baseline-status]').length"), 1, "必须存在自动基线状态卡片");
+      assert.ok(baselineCard.indexOf("关闭（默认）") !== -1, "默认必须显示关闭（默认）");
+      assert.equal(baselineCard.indexOf("将在启动后自动备份"), -1, "关闭时不得暗示将在启动后自动备份");
+      assert.ok(text.indexOf("历史备份，来源未记录") !== -1, "无 triggerSource 的历史备份必须显示来源未记录");
+      // 宿主失败诊断：no-fiber 只诊断、不触发自动抢备。
+      const diagText = await readSelectorText(page, "[data-role=host-failure-diagnosis]");
+      assert.equal(await evaluate(page, "document.querySelectorAll('[data-role=host-failure-diagnosis]').length"), 1, "必须存在宿主失败诊断卡片");
+      assert.ok(diagText.indexOf("仅诊断（no-fiber 不触发自动异常抢备）") !== -1, "no-fiber 必须显示仅诊断");
+      assert.ok(diagText.indexOf("synthetic no-fiber") !== -1, "必须显示诊断原因");
+      // 明确开启：显示延迟/间隔与最近来源。
+      fixture.control.baselineConfig = {
+        enabled: true,
+        explicitlyEnabled: true,
+        delayMs: 60000,
+        minIntervalMs: 3600000,
+        sourcePresent: true,
+        autoWritePaused: false,
+        lastTriggerSource: "startup-baseline",
+        lastTriggerAt: "2026-12-04T00:00:00.000Z",
+      };
+      assert.equal(await clickBySelector(page, "[data-role=backup-refresh]"), true);
+      text = await waitForPanelText(page, "已明确开启", 10000);
+      const enabledCard = await readSelectorText(page, "[data-role=baseline-status]");
+      assert.ok(enabledCard.indexOf("已明确开启") !== -1, "enabled:true 必须显示已明确开启");
+      assert.ok(enabledCard.indexOf("启动后延迟 1 分钟") !== -1, "必须显示启动后延迟");
+      assert.ok(enabledCard.indexOf("最小间隔 1 小时") !== -1, "必须显示最小间隔");
+      assert.ok(enabledCard.indexOf("来源：启动自动基线") !== -1, "必须显示最近一次自动基线来源");
+      assert.equal(enabledCard.indexOf("将在启动后自动备份"), -1);
+    } finally {
+      if (page) await closePage(page);
+      await closeFixtureServer(fixture.server);
+    }
+  });
+});

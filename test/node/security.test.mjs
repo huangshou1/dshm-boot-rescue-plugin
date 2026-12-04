@@ -11,7 +11,7 @@ const libFiles = readdirSync(new URL("lib/", root)).filter((item) => item.endsWi
 
 test("plugin identity and apply contract", () => {
   assert.equal(name, "dshm-boot-rescue");
-  assert.equal(version, "1.1.0");
+  assert.equal(version, "1.2.0");
   assert.equal(typeof apply, "function");
 });
 

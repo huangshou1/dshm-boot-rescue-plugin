@@ -7,6 +7,8 @@ import re
 import json
 import unittest
 
+from source_probe import bypass_field_used
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(os.path.dirname(HERE))
 
@@ -122,14 +124,32 @@ class Round2FixesTest(unittest.TestCase):
         self.assertIn("strictErrors", backup_js)
         self.assertIn("known: false", backup_js)
 
-    def test_core_version_is_hard_gate(self):
+    def test_version_gate_is_r17_semantics(self):
+        """r17：不再有“核心不一致一律拒绝/硬门槛”，改为服务端独立跨版本确认。
+
+        · core-mismatch（核心/上游不同且格式明确一致）→ 只读预览 + crossVersionConfirm；
+        · 核心未知 / 格式不同 / 版本未知 → 仍然 fail closed；
+        · 任何 allowVersionMismatch / requiresVersionConfirm 放宽字段都不得被读取或提交。
+        """
+        fmt = read("lib/format.js")
+        restore = read("lib/restore.js")
+        service = read("lib/backup-service.js")
+        version_text = restore + service
         for rel in ("lib/restore.js", "lib/backup-service.js", "lib/client.js"):
-            text = read(rel)
-            self.assertNotIn("allowVersionMismatch", text, rel)
-        self.assertNotIn("requiresVersionConfirm", read("lib/restore.js"))
-        self.assertNotIn("requiresVersionConfirm", read("lib/backup-service.js"))
-        self.assertGreaterEqual(read("lib/restore.js").count("BACKUP_CORE_MISMATCH"), 2)
-        self.assertIn("BACKUP_CORE_MISMATCH", read("lib/backup-service.js"))
+            self.assertFalse(bypass_field_used(read(rel), "allowVersionMismatch"), rel)
+            self.assertFalse(bypass_field_used(read(rel), "requiresVersionConfirm"), rel)
+        for token in ("BACKUP_VERSION_UNKNOWN", "BACKUP_FORMAT_INCOMPATIBLE",
+                      "CROSS_VERSION_CONFIRM_REQUIRED", "RESTORE_VERSION_CHANGED",
+                      "crossVersionConfirm", "versionTuple"):
+            self.assertIn(token, version_text, token)
+        for token in ("RESTORE_MODE_EXACT", "RESTORE_MODE_CROSS_VERSION",
+                      "RESTORE_VERSION_FIELDS", "CROSS_VERSION_RISK_ITEMS",
+                      "versionTupleOf", "diffVersionTuples"):
+            self.assertIn(token, fmt, token)
+        self.assertIn("diffVersionTuples", restore)
+        self.assertIn("CROSS_VERSION_CONFIRM_REQUIRED", service)
+        # 旧的“核心不一致必须出现 BACKUP_CORE_MISMATCH”语义在 r17 已完全移除。
+        self.assertNotIn("BACKUP_CORE_MISMATCH", version_text)
 
     def test_backup_runtime_starts_unknown_and_gated(self):
         service = read("lib/backup-service.js")

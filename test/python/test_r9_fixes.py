@@ -4,6 +4,8 @@ import os
 import re
 import unittest
 
+from source_probe import bypass_field_used
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(os.path.dirname(HERE))
 
@@ -55,7 +57,10 @@ class R9FixesTest(unittest.TestCase):
         self.assertIn("materializeLoaderEntries", read("lib/coexistence.js"))
         self.assertIn("util.resolveBackupFileInput", read("lib/restore.js"))
         self.assertIn("verifyWrittenContent", read("lib/rescue.js"))
-        self.assertNotIn("allowVersionMismatch", read("lib/restore.js") + read("lib/backup-service.js"))
+        version_text = read("lib/restore.js") + read("lib/backup-service.js")
+        self.assertFalse(bypass_field_used(version_text, "allowVersionMismatch"))
+        self.assertFalse(bypass_field_used(version_text, "requiresVersionConfirm"))
+        self.assertIn("CROSS_VERSION_CONFIRM_REQUIRED", read("lib/restore.js"))
 
 
 if __name__ == "__main__":

@@ -4,6 +4,8 @@ import os
 import re
 import unittest
 
+from source_probe import bypass_field_used
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(os.path.dirname(HERE))
 
@@ -79,23 +81,24 @@ class R5FixesTest(unittest.TestCase):
         self.assertIn("getterHits", browser)
 
     def test_current_status_text_updated(self):
-        # r16：公开状态跟随恢复开放，但不得写成 stable 或真机全验收。
+        # r17：公开状态跟随 1.2.0/r17 候选，但不得写成 stable 或已真机验收。
         index = read("lib/index.js")
-        for token in ("r15 外部桌面基线",
-                      "r16 恢复路径尚未在本机 Node/Chromium 或真机执行",
-                      "手机、平板及完整真实救援/恢复链尚未验收"):
+        for token in ("r17 候选", "未在本机执行",
+                      "真机验收尚未执行", "未验收"):
             self.assertIn(token, index)
         for stale in ("外部复核", "45/45", "尚未完成 openharmony/arm64/jitless 真机 D 级验收"):
             self.assertNotIn(stale, index)
         readme = read("README.md")
-        for token in ("r16", "恢复写入已在代码中开放", "exact", "全新实例",
-                      "有效且未过期", "显式确认", "不是 stable 版本",
-                      "手机和平板尚未验收", "未执行真实恢复",
-                      "完整 rows→Web boot", "完整回滚链", "105", "16"):
+        for token in ("1.2.0", "r17", "不是 stable 版本", "跨版本",
+                      "crossVersionConfirm", "CROSS_VERSION_CONFIRM_REQUIRED",
+                      "BACKUP_VERSION_UNKNOWN", "BACKUP_FORMAT_INCOMPATIBLE",
+                      "baseline.enabled", "triggerSource",
+                      "真机验收尚未执行", "兼容性验收"):
             self.assertIn(token, readme, token)
-        for stale in ("外部复核", "45/45", "尚未完成严格真机", "本轮不提供安装指引"):
+        for stale in ("外部复核", "45/45", "尚未完成严格真机", "本轮不提供安装指引",
+                      "手机和平板尚未验收", "未执行真实恢复"):
             self.assertNotIn(stale, readme)
-        # r16 精简：历史报告和 docs/history 已移除，保留设计/迁移文档。
+        # r17 精简：历史报告和 docs/history 已移除，保留设计/迁移文档。
         self.assertFalse(os.path.exists(os.path.join(ROOT, "docs/history")))
         self.assertFalse(os.path.exists(os.path.join(ROOT, "FIX_REPORT.md")))
         self.assertFalse(os.path.exists(os.path.join(ROOT, "TEST_REPORT.md")))
@@ -112,8 +115,13 @@ class R5FixesTest(unittest.TestCase):
         self.assertIn("util.resolveBackupFileInput", read("lib/restore.js"))
         self.assertIn("util.isAllowedDownloadTarget(paths", read("lib/restore.js"))
         self.assertIn("verifyWrittenContent", read("lib/rescue.js"))
-        self.assertIn("BACKUP_CORE_MISMATCH", read("lib/restore.js"))
-        self.assertNotIn("allowVersionMismatch", read("lib/restore.js") + read("lib/backup-service.js"))
+        restore = read("lib/restore.js")
+        version_text = restore + read("lib/backup-service.js")
+        self.assertIn("BACKUP_VERSION_UNKNOWN", restore)
+        self.assertIn("BACKUP_FORMAT_INCOMPATIBLE", restore)
+        self.assertIn("CROSS_VERSION_CONFIRM_REQUIRED", restore)
+        self.assertFalse(bypass_field_used(version_text, "allowVersionMismatch"))
+        self.assertFalse(bypass_field_used(version_text, "requiresVersionConfirm"))
 
 
 if __name__ == "__main__":

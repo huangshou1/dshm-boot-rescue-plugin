@@ -227,7 +227,7 @@ test("spoofed empty Map/Set cannot make absent/writeAllowed true", () => {
   }
 });
 
-test("Host scanner identifies fiber.state=3 and no-fiber from generator, without side effects", () => {
+test("Host scanner separates fiber.state=3 trigger evidence from no-fiber diagnostics, without side effects", () => {
   const items = [
     entry("failed", "failed", { fiber: { state: 3 } }),
     entry("nofiber", "nofiber"),
@@ -237,8 +237,23 @@ test("Host scanner identifies fiber.state=3 and no-fiber from generator, without
   ];
   const result = scanHostLoaderEntries({ entries: () => generator(items) });
   assert.equal(result.ok, true);
-  assert.equal(result.failedCount, 2);
+  // r17：failedCount 只统计明确的 fiber.state=3（分组条目仍被跳过），no-fiber 单独计数。
+  assert.equal(result.failedCount, 1);
+  assert.equal(result.noFiberCount, 1);
+  assert.deepEqual(result.failedEntries.map((s) => s.id), ["failed"]);
+  assert.deepEqual(result.noFiberEntries.map((s) => s.id), ["nofiber"]);
   assert.deepEqual(result.suspects.map((s) => s.id), ["failed", "nofiber"]);
+});
+
+test("Host scanner: state=3 plus no-fiber keeps state=3 as the only trigger evidence", () => {
+  const items = [entry("no-fiber-only", "a"), entry("explicit-failure", "b", { fiber: { state: 3 } })];
+  const result = scanHostLoaderEntries({ entries: () => generator(items) });
+  assert.equal(result.ok, true);
+  assert.equal(result.failedCount, 1);
+  assert.equal(result.noFiberCount, 1);
+  assert.equal(result.failedEntries[0].id, "explicit-failure");
+  assert.equal(result.failedEntries[0].state, "3");
+  assert.equal(result.noFiberEntries[0].id, "no-fiber-only");
 });
 
 test("Host scanner generator/entry failures return explicit failure, never ok/suspects=[]", () => {

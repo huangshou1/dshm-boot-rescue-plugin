@@ -154,7 +154,7 @@ async function makeSource(root) {
   writeJson(paths.workspaceRegistryPath, registry(instance.workspace));
   writeFileSync(join(instance.workspace, "notes.txt"), "synthetic-r16-workspace\n", "utf8");
   const service = createService();
-  const started = await post(service, "/backup/api/backup", { kind: "manual" });
+  const started = await post(service, "/backup/api/backup", { kind: "manual", confirm: true });
   assert.equal(started.status, 202, JSON.stringify(started.body));
   const done = await waitForJob(service);
   assert.equal(done.job.phase, "done", JSON.stringify(done.job));
@@ -169,7 +169,7 @@ function copyBackup(sourceReport, targetPaths) {
   return destination;
 }
 
-async function targetWithPreview(root, name, sourceReport, version) {
+async function targetWithPreview(root, name, sourceReport, version, expectLevel) {
   const instance = makeInstance(root, name);
   const core = makeCore(root, name, version);
   const paths = prepareEnv(instance, core);
@@ -182,7 +182,7 @@ async function targetWithPreview(root, name, sourceReport, version) {
   assert.equal(done.job.result.ok, true, JSON.stringify(done.job));
   assert.ok(done.job.result.previewId);
   assert.equal(done.job.result.preview.targetFresh, true);
-  assert.equal(done.job.result.preview.versionLevel, "exact");
+  assert.equal(done.job.result.preview.versionLevel, expectLevel || "exact");
   assert.equal(done.job.result.preview.canRestore, true);
   return { instance, core, paths, backupFile, service, previewId: done.job.result.previewId };
 }
@@ -216,7 +216,7 @@ test("valid preview + exact core + fresh target + explicit confirm restores", as
   }
 });
 
-test("restore endpoint rejects expired preview, changed backup, core mismatch and non-fresh target", async () => {
+test("restore endpoint rejects expired preview, changed backup, post-preview version change and non-fresh target", async () => {
   const root = mkdtempSync(join(tmpdir(), "dshm-r16-reject-"));
   try {
     const source = await makeSource(root);
@@ -239,6 +239,7 @@ test("restore endpoint rejects expired preview, changed backup, core mismatch an
     assert.equal(changedDone.job.error.code, "BACKUP_CHANGED", JSON.stringify(changedDone.job.error));
 
     const mismatch = await targetWithPreview(root, "mismatch", source.report);
+    // r17：exact 预览后目标核心变成另一个版本 → 执行前版本元组复核必须拒绝。
     writeJson(join(mismatch.core, "dshm-core.json"), {
       coreVersion: "0.2.0-synthetic-different",
       platform: "openharmony/arm64",
@@ -250,7 +251,8 @@ test("restore endpoint rejects expired preview, changed backup, core mismatch an
     assert.equal(mismatchResponse.status, 202, JSON.stringify(mismatchResponse.body));
     const mismatchDone = await waitForJob(mismatch.service);
     assert.equal(mismatchDone.job.phase, "failed", JSON.stringify(mismatchDone.job));
-    assert.equal(mismatchDone.job.error.code, "BACKUP_CORE_MISMATCH", JSON.stringify(mismatchDone.job.error));
+    assert.equal(mismatchDone.job.error.code, "RESTORE_VERSION_CHANGED", JSON.stringify(mismatchDone.job.error));
+    assert.equal(mismatchDone.job.error.stage, "preflight", JSON.stringify(mismatchDone.job.error));
 
     const stale = await targetWithPreview(root, "stale", source.report);
     writeJson(stale.paths.workspaceRegistryPath, { unit: { name: "workspace", version: 2 }, global: {}, tables: { workspaces: {} } });
