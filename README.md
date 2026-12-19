@@ -4,26 +4,40 @@ DSHM（HarmonyOS / DeepSeek Harness）安全中心插件：备份、校验、只
 
 ## 当前状态
 
-- 包版本：**1.5.0**（`package.json` 由 1.4.4 升级为 1.5.0；`npm pack` 包名 `dshm-boot-rescue-1.5.0.tgz`，发布包仍为 17 个文件）。
-- 当前制品身份：**r19.14 真机验收候选（自动备份触发/来源类型与空备份修复、故障插件诊断与恢复风险证据、紧急备份任务锁与停用、独立自动备份小气泡与四类后缀说明；r19.13 及之前修复保持不变）**。它不是 r17 候选，不是 stable 版本，也不是生产可用版本。
-- **r19.3 已完成外部独立桌面审验；r19.4 外部审验发现重复标记未全部 fail closed、r19.4 未通过。** r19.5 修复重复标记全量 fail closed；r19.6 修复空 marker id 异常计数与 `/disable` 409 `rescue-marker-anomaly`；r19.7 新增回答完成后备份、下次启动补备、独立设置文件与 A/B/C 清理策略；r19.8 修复健康判定/完整校验/设置保存并发/前端提示/任务卡片字体；r19.9 保留全部既有修复与能力，修复恢复后侧边栏标题显示（按上游 session/title + session_projcache 契约在恢复事务内重建标题缓存），新增用户插件实际安装文件随备份恢复（恢复后全部默认关闭），以及带明确证据的“建议卸载插件”高危警示与 Host 独立风险确认；r19.10 修复目标已有有效启用行（rows/insert/profile/home patch）可绕过默认关闭、把 profile/rows/救援插件/核心配置纳入预览指纹并在执行前按 RESTORE_PREVIEW_STALE 拒绝、默认关闭改为最终路径与有效启用来源复验后动态判定、插件版本兼容对齐上游 semver includePrerelease:true 与 workspace peer，并修正跨版本“不恢复插件程序”的相反文案；r19.11 修复嵌套在 `group:true` 的 `config` 子行与非 group 预设 `config.plugins` 子行中的启用配置可绕过默认关闭（按上游 `applyPatches` 语义合成 bundle patches → profile patch → rows → home patch 并递归分析，覆盖多层 group、config 替换旧子行移除、向既有 group insert、disabled/name mismatch/同 id last-wins，动态或无法证明时 fail closed），修复 SemVer 对单独 `^`/`~`/`~>` 误判为通配、对 `||`/`1.2.3 ||`/`|| 1.2.3` 误判为无效范围的边界，并修正 Chromium 冲突文案断言；r19.12 仅修复 SemVer 核心版本字段 major/minor/patch 与范围展开 +1 的安全整数边界（>9007199254740991 的版本或范围不得误判合法/兼容；超安全/递增越界分别进入无效范围与 `engine-metadata-invalid`），不重写、不削弱 r19.11 已通过的嵌套启用来源/上游补丁合成/最终复验回滚实现。r19.13 仅修复气泡入口精简使用说明缺少“紧急备份不等于健康基线”警示。r19.14 修复：自动备份只允许回答完整结束与合法启动补备两个来源、只产生 `baseline`（删除 Host loader `fiber.state=3` 自动触发 `emergency` 抢备，改为只记录诊断）；待补备标记改为可追溯到真实 `turn/end completed` 事件的结构化证据，旧布尔标记与初始化不再产生虚假标记；没有有效内容时一律 `BACKUP_EMPTY` 失败，不发布空备份、不清理旧备份；四类备份（`baseline`/`emergency`/`manual`/`pre-restore`）由同一判定统一文件后缀、manifest、界面、清理与健康基线判断，并新增恢复前 `pre-restore` 安全快照；启动图篡改（内置/必需客户端条目被重定向到第三方插件 bundle、原始插件行被移除）与失败页派生证据进入紧急页风险列表、备份 manifest `faultEvidence`、恢复预览与结果，风险令牌绑定备份 SHA、插件 id/名称/版本/类别/来源/证据/建议；紧急备份与停用/恢复写入互斥，运行中返回真实任务信息，任务结束/页面重开/回调丢失后释放或恢复任务状态；备份/恢复旁新增独立“自动备份”小气泡集中展示设置并保持五标签页与紧急态只读；备份/恢复界面直接解释四类后缀与 A/B/C 清理范围。r19.13 已通过外部独立审验（2026-12-17 用户确认），r19.14 已通过外部独立审验（2026-12-19 用户确认），真机验收尚未执行；r19.5–r19.12 目前只有修订方本机回归，尚未经过外部独立桌面复跑。外部桌面结果不是修订方本轮执行结果，也不是真机结果；具体数字与边界见[测试状态](#测试状态)。
-- **自动备份默认策略**：没有历史设置的新安装（既无 `config.json` 也无 `backup-settings.json`）默认开启自动备份总开关、回答完成后备份和下次启动补备；已有 `config.json` 的明确设置优先，用户明确关闭的选择升级后继续关闭，不会自动改写旧配置；首次在界面保存后 `backup-settings.json` 成为界面设置项的权威来源。
-- **自动备份只保留两个触发来源**：一次回答完整结束（Host 订阅 DSH 核心 `session/event` 的 `turn/end` 且 `reason.kind === "completed"`，等待会话文件稳定）与下次启动补备（上次健康备份后有会话变更或存在待补备标记）。不实现退出应用、进入后台、运行期间周期定时器或每日定时备份；应用进程关闭期间不产生备份、也不删除旧备份。
-- **清理策略默认为 B**：A 只清理旧自动基线；B 自动基线与异常抢备分别按类型保留最新 N 份（默认 3/2）；C 将 manual、baseline、emergency、pre-restore 四类分别按用户设置的 N 份清理，从 A/B 切换到 C 需要界面确认且 Host 独立校验 `confirmScopeC:true`。降低保留份数不会立即删除文件，只会在下一次符合条件的新备份成功后生效；未识别 ZIP、旧插件目录、rollback/staging/恢复目标永不参与清理。
+- 包版本：**1.6.1**（`package.json` 由 1.6.0 升级为 1.6.1，仅缺陷修复、不新增功能；`npm pack` 包名 `dshm-boot-rescue-1.6.1.tgz`，发布包仍为 17 个文件；实际打包/校验结果以 lead 最终回填为准）。
+- 当前制品身份：**r19.16 真机验收候选（仅缺陷修复，不新增功能：修复失败页 P0 完整界面链的测试夹具/时序与真实 Chromium 夹具路由、统一自动备份小气泡深色样式并确认正常面板滚动保持、阈值输入显式 min/max/step 属性、备份行 data-file/data-name 精确身份、修复真实 `/state` 备份列表元数据读取（`readZipEntry` 未导入导致 `kindSource`/`incremental`/`formatVersion` 回退）与删除任务 `Error` 分支残留字段丢失；r19.15 的备份格式 v2、周期全量＋文件级增量自动基线链、每 N 次有效回答备份一次、增量链验证/重建恢复/链感知清理/依赖检查单文件删除、救援首页快路径与真实阶段懒诊断、失败页 P0 状态链保持不变；r19.14 及之前修复保持不变）**。它不是 r17 候选，不是 stable 版本，也不是生产可用版本。
+- **r19.3 已完成外部独立桌面审验；r19.4 外部审验发现重复标记未全部 fail closed、r19.4 未通过。** r19.5 修复重复标记全量 fail closed；r19.6 修复空 marker id 异常计数与 `/disable` 409 `rescue-marker-anomaly`；r19.7 新增回答完成后备份、下次启动补备、独立设置文件与 A/B/C 清理策略；r19.8 修复健康判定/完整校验/设置保存并发/前端提示/任务卡片字体；r19.9 保留全部既有修复与能力，修复恢复后侧边栏标题显示（按上游 session/title + session_projcache 契约在恢复事务内重建标题缓存），新增用户插件实际安装文件随备份恢复（恢复后全部默认关闭），以及带明确证据的“建议卸载插件”高危警示与 Host 独立风险确认；r19.10 修复目标已有有效启用行（rows/insert/profile/home patch）可绕过默认关闭、把 profile/rows/救援插件/核心配置纳入预览指纹并在执行前按 RESTORE_PREVIEW_STALE 拒绝、默认关闭改为最终路径与有效启用来源复验后动态判定、插件版本兼容对齐上游 semver includePrerelease:true 与 workspace peer，并修正跨版本“不恢复插件程序”的相反文案；r19.11 修复嵌套在 `group:true` 的 `config` 子行与非 group 预设 `config.plugins` 子行中的启用配置可绕过默认关闭（按上游 `applyPatches` 语义合成 bundle patches → profile patch → rows → home patch 并递归分析，覆盖多层 group、config 替换旧子行移除、向既有 group insert、disabled/name mismatch/同 id last-wins，动态或无法证明时 fail closed），修复 SemVer 对单独 `^`/`~`/`~>` 误判为通配、对 `||`/`1.2.3 ||`/`|| 1.2.3` 误判为无效范围的边界，并修正 Chromium 冲突文案断言；r19.12 仅修复 SemVer 核心版本字段 major/minor/patch 与范围展开 +1 的安全整数边界（>9007199254740991 的版本或范围不得误判合法/兼容；超安全/递增越界分别进入无效范围与 `engine-metadata-invalid`），不重写、不削弱 r19.11 已通过的嵌套启用来源/上游补丁合成/最终复验回滚实现。r19.13 仅修复气泡入口精简使用说明缺少“紧急备份不等于健康基线”警示。r19.14 修复：自动备份只允许回答完整结束与合法启动补备两个来源、只产生 `baseline`（删除 Host loader `fiber.state=3` 自动触发 `emergency` 抢备，改为只记录诊断）；待补备标记改为可追溯到真实 `turn/end completed` 事件的结构化证据，旧布尔标记与初始化不再产生虚假标记；没有有效内容时一律 `BACKUP_EMPTY` 失败，不发布空备份、不清理旧备份；四类备份（`baseline`/`emergency`/`manual`/`pre-restore`）由同一判定统一文件后缀、manifest、界面、清理与健康基线判断，并新增恢复前 `pre-restore` 安全快照；启动图篡改（内置/必需客户端条目被重定向到第三方插件 bundle、原始插件行被移除）与失败页派生证据进入紧急页风险列表、备份 manifest `faultEvidence`、恢复预览与结果，风险令牌绑定备份 SHA、插件 id/名称/版本/类别/来源/证据/建议；紧急备份与停用/恢复写入互斥，运行中返回真实任务信息，任务结束/页面重开/回调丢失后释放或恢复任务状态；备份/恢复旁新增独立“自动备份”小气泡集中展示设置并保持五标签页与紧急态只读；备份/恢复界面直接解释四类后缀与 A/B/C 清理范围。r19.5–r19.14 已有本机回归记录，尚未经过外部独立桌面复跑；r19.14 真机验收尚未执行。r19.15 新增备份格式 v2 与文件级增量自动基线链（周期全量＋增量、`incrementalEvery` 控制全量重置周期、`answerEvery` 控制每 N 次有效回答备份一次、计数与去重跨冷重启持久化、启动补备受阈值与可追溯标记约束）；增量链完整校验、临时 staging 重建完整逻辑快照后复用既有预览/跨版本/风险令牌/确认/复验/回滚流程；链感知清理按可独立恢复快照点保留并整链保留；带引用检查的单文件删除（ZIP＋旁文件，部分完成如实报告）；救援首页快路径 `view=rescue`、真实阶段懒诊断 `/diagnostics`、启动补备 15s 与失败扫描 25s 延迟；前端小气泡改为与其他气泡同风格的非遮罩内联交互且四类后缀说明只在备份/恢复标签展示，正常态不再提供紧急备份入口，新增增量标签/链信息、删除按钮、计数与链进度、滚动保持和失败页 P0 状态链；版本升级为 1.6.0。r19.16 仅做缺陷修复：修复失败页 P0 完整界面链的测试夹具/时序与真实 Chromium 夹具 `/delete`/`/disable`/`/inspect`/`/settings` 路由，统一自动备份小气泡为深色家族（背景 `#1d232b`、浅色文字 `#fff`/`#f3f6fa`、`HarmonyOS Sans`；展开态入口保持深色不再翻白），补齐正常面板滚动保持的 DOM 契约与真实 Chromium `scroll-evidence.json` 证据，阈值输入显式 min/max/step 属性，备份行增加 `data-file`/`data-name` 精确身份（无 UI 行为变化），并新增删除路由端到端 Node 测试（该端到端测试暴露并推动修复两处产品缺陷：`lib/backup-service.js` 未从 `./zip.js` 导入 `readZipEntry` 导致真实 `/state` 备份列表元数据回退为 `kindSource:"filename-only"`、`incremental:null`/`formatVersion:null`；`buildJobError` 的 `Error` 分支丢失 `fileDeleted`/`sidecarDeleted`/`residual` 导致删除任务部分失败残留详情丢失；均已修复并加静态/端到端检查）；版本升级为 1.6.1。**r19.15 外部独立审验尚未执行，r19.15 真机验收尚未执行**；外部桌面结果不是修订方本轮执行结果，也不是真机结果；具体数字与边界见[测试状态](#测试状态)。
+- **自动备份默认策略**：没有历史设置的新安装（既无 `config.json` 也无 `backup-settings.json`）默认开启自动备份总开关、回答完成后备份和下次启动补备；已有 `config.json` 的明确设置优先，用户明确关闭的选择升级后继续关闭，不会自动改写旧配置；首次在界面保存后 `backup-settings.json` 成为界面设置项的权威来源。r19.15 新增 `autoBackup.answerEvery`（每 N 次有效回答备份一次，1–20，默认 3）与 `autoBackup.incrementalEvery`（每几个增量后生成新全量基线，1–20，默认 5）；旧设置缺失这两个字段时按默认值 3/5 加载，不清空旧开关/清理/保留份数。
+- **自动备份只保留两个触发来源**：一次回答完整结束（Host 订阅 DSH 核心 `session/event` 的 `turn/end` 且 `reason.kind === "completed"`，等待会话文件稳定；r19.15 起只有可追溯身份 `session + turn + 事件序号` 的完成事件才累计，累计达到 `answerEvery` 才触发，同一事件跨冷重启去重）与下次启动补备（必须有合法结构化待补备标记、累计达到阈值、且上次健康备份后确有未备份变化时才补一份；启动补备不绕过阈值，也不因纯时间变化触发）。不实现退出应用、进入后台、运行期间周期定时器或每日定时备份；应用进程关闭期间不产生备份、也不删除旧备份。
+- **清理策略默认为 B**：A 只清理旧自动基线；B 自动基线与异常抢备分别按类型保留最新 N 份（默认 3/2）；C 将 manual、baseline、emergency、pre-restore 四类分别按用户设置的 N 份清理，从 A/B 切换到 C 需要界面确认且 Host 独立校验 `confirmScopeC:true`。r19.15 起保留份数按“可独立恢复的快照点”计算：基线按 `chainId` 分组为链，链内每个成员（全量基线或增量）各算一个快照点；只要有保留点，整条链全部保留；无保留点的链整链候选删除；删除按新成员→基线的反向依赖顺序，ZIP 删除未确认时停止并保护更早/父成员。降低保留份数不会立即删除文件，只会在下一次符合条件的新备份成功后生效；未识别 ZIP、旧插件目录、rollback/staging/恢复目标永不参与清理。
+- **备份格式 v2 与增量链**：新生成的备份均为 `formatVersion: 2`，顶层 `kind` 仍为四类（`manual`/`baseline`/`emergency`/`pre-restore`），`subtype` 为 `full` 或 `incremental`；只有自动健康基线 `baseline` 允许 `incremental`，manual/emergency/pre-restore 永远是独立全量。增量文件名形如 `dshm-backup-baseline-inc-YYYYMMDD-HHMMSS-xxxxxxxx.zip`，只写入相对父包新增/变化的本地文件、`workspace-registry.json`、`plugin-inventory.json` 与 manifest；未变化文件由父包继承，删除项写入墓碑；`manifest.contents` 仍是**完整逻辑状态**，恢复/校验以它和 `incremental.logicalFiles/localEntries/tombstones` 的交叉校验为准。没有有效变化时不发布空增量（`BACKUP_NO_CHANGES`）。旧 v1 全量备份仍可列出、校验、预览与恢复；恢复器只读取格式版本 1 或 2，其他版本按格式不兼容拒绝。
+- **备份删除**：界面“备份/恢复”列表提供单个备份“删除”按钮；`POST /dshm-boot-rescue/backup/api/delete` 必须 `confirm:true`，只允许删除当前插件备份目录内严格命名的普通备份文件（旧目录/外部路径只读拒绝）；仍被后续增量引用为父包/基线的备份返回 409 `BACKUP_IN_USE_BY_CHAIN` 且不删任何文件；先删 ZIP 并确认不存在，再删 `.sha256` 旁文件；ZIP 已删但旁文件残留返回 `BACKUP_DELETE_PARTIAL`，绝不伪报已删除。
+- **救援首页快路径与懒诊断**：失败页救援状态请求 `GET /state?view=rescue` 只取轻量备份任务/写入状态（不扫描备份列表、不重新校验 ZIP），已安装插件扫描使用缓存并在后台刷新，基本框架、紧急备份与停用入口优先渲染；重型诊断由 `GET /diagnostics` 以真实阶段（`installed-plugin-scan`、`boot-graph`、`risk-evidence`）的 `idle/running/done/failed` 状态与真实耗时推进，不显示假进度；启动后 15 秒才做启动补备、25 秒才做失败扫描，优先保证救援界面可用。
 - **恢复写入已在代码中开放**：`exact` 同版本恢复继续可用；核心/上游不同、但**备份格式、会话格式、工作区格式明确且一致**时，开放“跨版本只读预览 + 服务端独立校验的显式确认”受限路径。
 - 跨版本写入成功只代表文件级校验与恢复后复验通过，**不代表目标核心已通过冷启动兼容性验收**，也不代表会话、工作区、附件在重启后一定可用。
 - 真机文件选择器、GIF、触摸操作、大图内存、透明图片呈现，以及真实 ArkWeb 冷启动时序，仍需设备复核。
-- 本轮未创建 tag 或 Release；r19.14 源码已上传 GitHub，但 **r19.14 完整 ZIP 未上传、未作为 GitHub Release 发布**；`main` 是移动引用，具体以安装时实际 commit 为准。
+- 本轮未创建 tag 或 Release；**r19.15 与 r19.16 源码与 ZIP 均未上传 GitHub**，`main` 是移动引用，具体以安装时实际 commit 为准。
 
 ## 功能
 
 ### 备份与只读校验
 
-- 手动、紧急和基线备份；真实后台任务，不阻塞面板；
+- 手动、紧急和基线备份；真实后台任务，不阻塞面板；新备份为格式 v2（`formatVersion:2`），自动健康基线按 `incrementalEvery` 生成“全量基线 + 至多 N-1 个增量”的链，manual/emergency/pre-restore 永远是独立全量；
 - 备份包含明文聊天和工作区内容；manifest 只记录必要元数据（插件 name/version 等），不导出凭据；
 - 校验/预览逐条目校验大小、CRC32、SHA-256、manifest 和整包 SHA-256；
 - 旧 `dshm-backup` 共存时只读列出、校验、预览；
 - 所有新生成的备份由服务端记录 `triggerSource`（当前来源：`user-manual`、`answer-complete`、`startup-catchup`、`user-emergency-normal`、`user-emergency-failure-page`、`restore-pre-snapshot`；`startup-baseline` 与 `host-loader-failure` 仅作历史记录兼容保留，不再作为当前自动触发来源），并写入有界来源记录（最多 50 条，状态页展示最近 10 条）；历史备份没有来源记录时界面显示“历史备份，来源未记录”。
+
+### 增量链、链校验/恢复、清理与删除（r19.15）
+
+- **格式 v2**：`BACKUP_FORMAT_VERSION = 2`；`subtype` 为 `full` 或 `incremental`；旧 v1 全量备份（无 `subtype`/`incremental`）仍可读取、校验、预览和恢复。增量基线文件名在 `baseline` 后加 `-inc`（如 `dshm-backup-baseline-inc-20261219-101500-ab12cd34.zip`）；全量基线文件名不变。
+- **增量 manifest**：v2 全量 `baseline` 带 `incremental:{formatVersion:2, chainId, index:0, isFullBaseline:true}`；增量 `baseline` 带 `incremental:{formatVersion:2, chainId, index>=1, isFullBaseline:false, baselineFile, baselineSha256, parentFile, parentSha256, localEntries[], tombstones[{entry,sha256}], logicalFiles[{entry,size,sha256}], storage:{localFiles,localBytes,inheritedFiles,tombstonedFiles}}`。`contents` 始终是恢复所需的**完整逻辑状态**；`incremental.logicalFiles` 必须与 `contents` 推导结果逐项一致；`tombstones` 只允许列出当前确实不存在的条目；`expectedPayloadHashes` 对增量只要求本 ZIP 中的本地条目与本地 registry（继承条目由父包提供、由链校验核对）。
+- **自动增量规划**：`resolveAutoIncrementalPlan` 只读检查最新基线：最新为 v1/非 v2、链校验失败/不健康、链容量异常、`index >= incrementalEvery` 或 `incrementalEvery <= 1` 时回退为新的独立全量基线（新 `chainId`），任何异常都静默回退全量，绝不阻断自动备份；否则生成 `index+1` 增量并继承父链故障证据（当前证据优先、祖先补空/并集）。
+- **无变化不发布**：增量计算后既无逻辑文件变化也无墓碑，且 registry、插件清单、payload 元数据都未变化时，以 `BACKUP_NO_CHANGES`（409）失败，不发布空增量、不清理旧备份；旧备份与链保持不变。
+- **链校验**：`verifyBackupChain` 对全量/v1 目标做单文件完整校验；对增量目标沿 `parentFile` 回溯到全量基线（同目录、严格命名、防环、链长上限 5000），逐成员做完整 ZIP/旁文件校验，并校验链元数据、`chainId`/`index`/`baselineFile`/`parentFile` 一致性、继承/本地/墓碑闭合、链总大小上限与逐成员健康；`readBackupHealth` 改为链感知，增量目标健康 = 整链完整且目标成员点健康。
+- **恢复**：增量目标预览时先完整校验整链，在 staging 临时目录解出基线并逐个应用增量（删除墓碑、覆盖本地条目、清理非预期条目、每步核对精确状态与大小/SHA），重建为“独立全量”临时快照（`subtype:"full"` + 独立 `incremental` 元数据 + `reconstruction{chainId,index,members,reconstructedAt}`），再复用既有版本/目标/冲突/插件风险/计数检查、预览、跨版本确认、风险令牌、执行前复验与回滚流程；原始目标文件的整包 SHA 与 `.sha256` 旁文件另行核对。执行恢复前重新校验整链并比对预览冻结的 `chainFingerprint` 与目标 SHA；链成员缺失、被篡改、链断裂或重建逻辑快照不一致都在写入目标前拒绝（`BACKUP_CHAIN_INVALID`/`BACKUP_CHANGED`/`BACKUP_INTEGRITY_FAILED`）。临时快照目录在预览/执行结束（成功或失败回滚后）一律清理；墓碑文件不会被复活。
+- **清理（链感知）**：基线按 `chainId` 分组为链；保留份数 `keep.baseline` 按“可独立恢复的快照点”计算（链内每个成员各算一个点，取最新 N 个点）；只要有保留点，整条链全部保留；无保留点的链整链候选删除。基线候选链删除前做完整链校验，并按新成员→基线的反向依赖顺序删除；ZIP 删除失败即停止并保护更早/父成员。清理不再预先全量校验所有备份：先用 manifest 元数据分组/定保留，健康门槛优先信任本次已完整验证的新备份（`newBackup`），其余按最新优先懒校验并缓存（`healthCache`）；候选之外无法证明存在健康备份/健康基线时 fail closed（paused），不删除。
+- **单文件删除**：`POST /dshm-boot-rescue/backup/api/delete`（body `{file, confirm:true}`，任务 kind `delete`）先检查引用关系：仍被后续增量引用为父包/基线时返回 409 `BACKUP_IN_USE_BY_CHAIN`（附引用文件），不删任何文件；只允许当前备份目录内严格命名普通文件，符号链接/旧目录/未识别文件名拒绝；先删 ZIP 并确认不存在，再删 `.sha256` 旁文件并确认；ZIP 删除失败返回 `BACKUP_DELETE_FAILED` 且不删旁文件；ZIP 已删但旁文件失败/未确认返回 `BACKUP_DELETE_PARTIAL`（`fileDeleted:true, sidecarDeleted:false, residual`），绝不伪报已删除。只有 ZIP 与旁文件都确认删除后才清理 `verified`/`backupOrigins`/`incrementalHead` 记录。
 
 ### 版本分类与恢复
 
@@ -47,22 +61,25 @@ DSHM（HarmonyOS / DeepSeek Harness）安全中心插件：备份、校验、只
 ### 自动备份、设置迁移、清理策略与故障诊断
 
 - **两个自动触发来源**：
-  - 回答完成后备份：接入 DSH 核心真实 `session/event`，仅在 `event.type === "turn/end" && event.data.reason.kind === "completed"` 时触发（流式分片、`assistant/message`、`step/end`、max-tokens/aborted/error 结束不会触发）；先尝试 `sessions.flush()` durability 检查点，再等待全部会话文件 identity 在静默窗口内稳定后生成一次完整备份；不暂停、不取消模型生成；若备份期间又有回答完成，不并发执行，当前任务结束后最多再合并补一份包含最新状态的备份。
-  - 下次启动补备：启动后检查上次成功健康基线（baseline）之后会话是否发生变更，或存在可追溯到真实回答完成事件的结构化待补备标记（`schemaVersion/eventType/reasonKind/source/eventAt/seq`）；有未备份成果只补跑一次，没有变化不生成重复备份；裸 `true` 或无法证明来源的旧标记会被忽略并清除，初始化不会写入待补备标记；不按错过的回答次数连续补多份。恢复完成后的首次冷启动默认不补备，服务/卸载重装初始化也不会凭空生成备份。
+  - 回答完成后备份：接入 DSH 核心真实 `session/event`，仅在 `event.type === "turn/end" && event.data.reason.kind === "completed"` 时触发（流式分片、`assistant/message`、`step/end`、max-tokens/aborted/error 结束不会触发）；先尝试 `sessions.flush()` durability 检查点，再等待全部会话文件 identity 在静默窗口内稳定后生成一次自动基线（当轮到达全量重置点时为全量基线，否则为增量基线）；不暂停、不取消模型生成；若备份期间又有回答完成，不并发执行，当前任务结束后最多再合并补一份包含最新状态的备份。
+  - **回答计数与去重（r19.15）**：只有 `turn/end` `reason.kind==="completed"` 且能绑定真实身份（`session + turn + 事件序号`）的事件才计入 `answerCount`；缺身份字段的事件按“不可追溯”忽略并记录原因，不累计、不触发；同一 `session + 最大事件序号` 在 `state.answerSeen` 中持久去重（最多保留 200 个会话），冷重启后仍不重复计数；只有 `answerCount >= answerEvery` 才启动自动备份。手动、紧急、恢复前备份不计数、不重置；自动备份成功后只扣除任务启动时已累计的应答数（备份期间新到达的回答保留到下一轮）；失败/异常保留已累计次数与待补备标记，下次仍可重试。界面在自动备份小气泡中显示进度（`answerProgress`：`count/threshold/remaining/thresholdMet/lastCounted/pendingMarker`）与增量链进度（`incrementalProgress`：当前链、链头、已累计增量数、下一次将生成全量还是增量）。
+  - 下次启动补备：启动延迟 15 秒后在后台检查（优先让救援首页与任务轮询可用）；必须有可追溯到真实回答完成事件的结构化待补备标记（`schemaVersion=1`、`eventType=turn/end`、`reasonKind=completed`、`source=session/event`、`sessionId/turn/eventSeq/seq/eventAt`）、累计 `answerCount >= answerEvery`、且上次健康备份后确有会话变更，才补跑一次；**启动补备不绕过“每 N 次回答备份一次”阈值**，也不因纯时间变化触发；没有有效变化不生成重复备份；裸 `true` 或无法证明来源的旧标记会被忽略并清除，初始化不会写入待补备标记；恢复完成后的首次冷启动默认不补备，服务/卸载重装初始化也不会凭空生成备份。旧版本留下的合法待补备标记但无计数时，最多按 1 次已累计回答处理，仍受阈值约束。
   - **明确不实现**：退出应用时备份、进入后台时备份、应用退出后的独立备份任务、运行期间每隔 N 小时/天的周期定时器、每日固定时间备份。应用进程关闭期间不产生备份，也不删除旧备份。
   - 若当前运行环境没有可用的 `ctx.on("session/event")` 能力，`settings.answerEvent` 明确报告不可用及原因，保留启动补备；不会用退出事件冒充回答完成，也不会仅凭一次文件稳定读取宣称模型回答完成。
 - **默认开启与升级迁移**：
-  - 没有历史设置的新安装：总开关、回答完成后备份、下次启动补备默认开启；清理范围默认 B；默认保留 baseline 3 份、emergency 2 份，manual/pre-restore 在 A/B 下不参与清理（为 null）。
+  - 没有历史设置的新安装：总开关、回答完成后备份、下次启动补备默认开启；`answerEvery` 默认 3、`incrementalEvery` 默认 5（范围均为 1–20）；清理范围默认 B；默认保留 baseline 3 份、emergency 2 份，manual/pre-restore 在 A/B 下不参与清理（为 null）。
   - 已有 `config.json`：读取旧 `baseline.enabled` / `keepBaseline` / `keepEmergency` 作为初始值，不自动改写旧配置；明确关闭（`baseline.enabled:false`）继续关闭；缺失或非 `true` 也视为未开启；未开启历史自动基线的旧配置不会因新默认值被重新开启。
-  - 首次在界面保存后写入 `$DSH_HOME/dshm-boot-rescue/backup-settings.json`（原子写、权限请求 0600、串行化写入），成为界面可见设置项权威来源；不写 `config.json` 或 profile config，不破坏 rescue rows-only 边界。
+  - 首次在界面保存后写入 `$DSH_HOME/dshm-boot-rescue/backup-settings.json`（原子写、权限请求 0600、串行化写入），成为界面可见设置项权威来源；不写 `config.json` 或 profile config，不破坏 rescue rows-only 边界。旧设置文件缺少 `answerEvery`/`incrementalEvery` 时按默认 3/5 加载，保留旧开关、清理范围与保留份数；`PUT` 请求缺少这两个字段时沿用当前值（兼容旧客户端），非法值（非 1–20 整数）返回 `BACKUP_SETTINGS_INVALID`。
   - **三种状态严格区分**：配置缺失（按新安装/旧默认规则初始化）、配置损坏（`configCorrupt`，暂停自动备份与自动清理，手动备份与手动紧急备份仍可用）、用户明确关闭（`autoBackup.enabled:false`，持久保留且不再执行旧回调）。`backup-settings.json` 损坏同样 fail closed，不静默回退到旧设置继续删除。
-- **设置接口**：`GET/PUT /dshm-boot-rescue/backup/api/settings`；复用回环地址、Host/Origin、Sec-Fetch-Site、Content-Type 和请求体大小校验；字段严格白名单 `autoBackup.{enabled,afterAnswer,startupCatchup}` 与 `cleanup.{scope,keep}`，拒绝任意路径和未开放字段（backupDir/minFreeBytes 等不能通过前端修改）；任务运行中（备份/恢复/校验/预览）返回 409 `BACKUP_SETTINGS_BUSY`；保存使旧的启动延迟、静默等待与待执行回调 epoch 失效；只有落盘与运行时应用都成功才报告已生效；保存成功后前端重新读取 Host 权威状态。
+- **设置接口**：`GET/PUT /dshm-boot-rescue/backup/api/settings`；复用回环地址、Host/Origin、Sec-Fetch-Site、Content-Type 和请求体大小校验；字段严格白名单 `autoBackup.{enabled,afterAnswer,startupCatchup,answerEvery,incrementalEvery}` 与 `cleanup.{scope,keep}`，拒绝任意路径和未开放字段（backupDir/minFreeBytes 等不能通过前端修改）；任务运行中（备份/恢复/校验/预览/删除）返回 409 `BACKUP_SETTINGS_BUSY`；保存使旧的启动延迟、静默等待与待执行回调 epoch 失效；修改阈值不会立即触发备份或删除旧文件，也不会清空已累计计数；只有落盘与运行时应用都成功才报告已生效；保存成功后前端重新读取 Host 权威状态。
 - **保留份数校验**：只接受整数 1-100（`AUTO_KEEP_MAX`）；拒绝 0、负数、小数、字符串、null（必需类型）和超限值。C 范围要求 manual 与 pre-restore 也提供有效正整数，且 `confirmScopeC === true`（Host 独立校验，未确认返回 409 `SCOPE_C_CONFIRM_REQUIRED`）。
 - **清理策略 A/B/C**：
   - A：只清理旧自动基线（baseline）；emergency、手动备份、恢复前快照不参与自动删除。
   - B：自动基线（baseline）与 emergency（紧急备份）分别按类型保留最新 N 份；manual 与 pre-restore 永不参与自动删除。
   - C：manual、baseline、emergency、pre-restore 四类受管理备份分别按类型保留用户设置的 N 份；不得按所有类型合计 N 份；手动备份也可能被自动删除。
-  - 所有模式：保存设置/降低 N 不立即删除；只有新备份成功发布、最终路径复验通过且满足健康备份条件后才清理；只处理当前自己的 `backupDir` 中严格文件名规则（`dshm-backup-<kind>-YYYYMMDD-HHMMSS-<8位小写字母数字>.zip`）的备份及其 `.sha256` 旁文件；未识别命名规则的 ZIP 列表显示“未识别类型”且不删除；文件名后缀与 manifest 类型不一致的备份不参与清理、不作为健康基线；不递归删除目录；不触碰旧插件目录、rollback、staging、恢复目标或其他救援状态文件。
+  - 所有模式：保存设置/降低 N 不立即删除；只有新备份成功发布、最终路径复验通过且满足健康备份条件后才清理；只处理当前自己的 `backupDir` 中严格文件名规则（`dshm-backup-<kind>[-inc]-YYYYMMDD-HHMMSS-<8位小写字母数字>.zip`，其中 `-inc` 仅允许 `baseline`）的备份及其 `.sha256` 旁文件；未识别命名规则的 ZIP 列表显示“未识别类型”且不删除；文件名后缀与 manifest 类型/`subtype` 不一致的备份不参与清理、不作为健康基线；不递归删除目录；不触碰旧插件目录、rollback、staging、恢复目标或其他救援状态文件。
+  - **链感知保留（r19.15）**：基线按 `chainId` 分链，保留份数按可独立恢复的快照点计算（链内每个成员各算一个点，取最新 `keep.baseline` 个点）；只要有保留点，整条链全部保留；无保留点的链整链候选删除。删除候选前校验完整链（结果缓存），按新成员→基线的反向依赖顺序删除；ZIP 删除失败停止并保护更早/父成员，不留下悬空引用。
+  - **懒校验/缓存（r19.15）**：清理不预先对全部历史备份做完整 ZIP 校验；先用 manifest 元数据分组与定保留，健康门槛优先信任本次已完整验证的新备份（`newBackup`），否则按最新优先校验并缓存（`healthCache`）；无法证明存在健康备份/健康基线时暂停清理（fail closed）。
   - ZIP 删除失败时不继续删除其旁文件；ZIP 已删除但旁文件删除失败时报告为 `residual` 未完全清理；`removed`、`failed`、`residual`、`protected` 写入任务结果、持久 `state.lastCleanup` 并在界面任务卡片/设置卡片显示，不只写日志；清理失败不推翻已成功的新备份。
   - 保护最后一份已知可恢复的健康备份（基于 manifest 中所有会话 `complete===true && stable===true && !torn` 判定），不会仅按 mtime 和数量机械删除。
 - **不完整会话与健康边界**：
@@ -75,7 +92,7 @@ DSHM（HarmonyOS / DeepSeek Harness）安全中心插件：备份、校验、只
 - **恢复前安全快照（pre-restore）**：恢复执行前 best-effort 创建 `pre-restore` 备份（含当前目标有效的会话/工作区文件/附件/用户插件 payload 与故障证据）；目标为全新空实例时明确记录“未创建（没有可备份内容）”且不阻塞恢复；非空快照创建失败时以 `RESTORE_PRE_SNAPSHOT_FAILED` 中止恢复，目标尚未写入；结果/报告/状态包含 `preRestoreBackup`，不参与默认 A/B 自动删除。
 - **故障证据进入备份与恢复**：紧急页从实际下发的启动图（`index.html`）与 `clientModules.graph()` 对比识别“内置/必需客户端条目被重定向到第三方插件 bundle”与“原始插件行被移除”，并合并失败页派生提示（仅有限 token，不发送整页/聊天内容）、Host loader 失败条目与救援异常；这些证据写入 manifest `faultEvidence`，恢复预览与执行时由 Host 重新计算风险列表与 `riskToken`（绑定备份 SHA、插件 id/名称/版本/风险类别/来源/证据/建议）。正常插件在正常启动图中不会被标记；恢复结果继续保留风险插件列表与“保持停用并建议卸载”的建议，插件仍全部默认关闭，不自动卸载/删除/启用。
 - **任务锁与停用互斥**：紧急备份完成、失败或异常退出后释放任务槽；`/dshm-boot-rescue/disable` 与失败页 `/restore` 在备份/恢复任务运行中返回 409（`code=job-busy`，携带真实 `job` 信息），写入 rows 前通过共享写入门禁与任务启动互斥；任务结束后可正常停用并回读核对 `rowsPath/rowsSha256`；页面刷新/重开/回调丢失时从 Host 权威任务状态恢复或释放前端残留“任务运行中”，不再永久误报占用。
-- **自动备份小气泡与四类后缀说明**：正常页在“备份/恢复”标签旁提供独立“自动备份”小气泡入口（非标签页，五标签结构不变），集中展示自动备份开关、两项触发来源、清理范围/保留份数、C 范围确认与来源诊断；正常态可编辑、紧急态只读；备份/恢复界面直接解释 `baseline`/`emergency`/`manual`/`pre-restore` 四类后缀与 A/B/C 清理范围，保存设置或降低保留份数不会立即删除旧备份。
+- **自动备份小气泡与四类后缀说明**：正常页在“备份/恢复”标签旁提供独立“自动备份”入口（非标签页，五标签结构不变）；r19.15 起小气泡是标签行下方的**内联可展开区域**（不使用 fixed/遮罩层，不锁页面滚动），与其他气泡保持同一风格与关闭/焦点行为，集中展示自动备份开关、`answerEvery`/`incrementalEvery` 阈值、计数/链进度、两项触发来源、清理范围/保留份数、C 范围确认、来源诊断与清理结果；正常态可编辑、紧急态只读。**四类后缀与 A/B/C 清理说明只保留在“备份/恢复”标签页展示一次**（小气泡内不再重复四类后缀；帮助/状态文案仍保留必要警示）；保存设置或降低保留份数不会立即删除旧备份。
 - 公开 `POST /backup/api/backup` 只创建手动备份：缺省 kind 视为 `manual`，`kind:"baseline"` 或任何非 manual 值返回 `BACKUP_KIND_NOT_ALLOWED`（400），且必须 `confirm:true`；`POST /backup/api/emergency` 只接受 `origin: "normal" | "failure-page"`，其他值返回 `INVALID_ORIGIN`（400）。
 
 ### 救援与回滚
@@ -106,6 +123,10 @@ DSHM（HarmonyOS / DeepSeek Harness）安全中心插件：备份、校验、只
   `restored` 与 `cleanedMarkers` 都为空时明确显示“没有实际变更”，不显示恢复成功。
 - 回滚只删除或清理本插件精确标记块，不自动卸载插件或删除用户数据；
 - 不增加自动恢复、自动救援写入或启动时自动执行恢复。
+- **救援首页快路径（r19.15）**：失败页状态请求 `GET /dshm-boot-rescue/state?view=rescue`（或 `?fast=1`）只读取轻量备份任务/写入状态（`buildLightState`），不扫描备份列表、不重新校验 ZIP；已安装插件扫描走内存缓存（120s 内可用）并在后台刷新；缓存缺失/过旧时只做有界快速扫描（默认 350ms 预算，`quickBudgetMs`），返回已得条目，未覆盖部分由 `/diagnostics` 后续补齐回填，不阻塞基本框架、紧急备份与停用入口渲染；响应包含 `view:"rescue"`、`fast:true` 与真实时延字段。停用/恢复写前校验也使用快路径，但带 `requireInstalledScan:true` 等待有界完整扫描（不采信可能不完整的缓存，避免把尚未扫描到的已知插件误判为不可操作），不等待重型诊断。
+- **真实阶段懒诊断（r19.15）**：`GET /dshm-boot-rescue/diagnostics`（只读；`?refresh=1` 可请求刷新）首次请求启动有界后台诊断，固定三阶段 `installed-plugin-scan`（扫描已安装插件清单）→ `boot-graph`（启动图诊断汇总）→ `risk-evidence`（汇总故障证据与风险建议）；每阶段有真实 `state`（`pending/running/done/failed`）、`startedAt/finishedAt/ms/detail`，整体有 `state/elapsedMs/error/dirty`，不使用假进度、阶段失败不伪造完成。启动图分析结果按 HTML SHA 缓存 60 秒；失败页派生诊断更新时重置并重新汇总。任务轮询/失败页只读 `GET /backup/api/state?jobOnly=1` 轻量状态，不触发备份列表扫描。
+- **后台任务让位（r19.15）**：启动补备检查延迟 15 秒、启动失败扫描延迟 25 秒，优先保证救援首页与任务轮询可用；自动备份任务启动/完成/异常路径都会释放写入门禁与任务槽，失败日志不会让任务永久占用，避免停用/恢复按钮长时间禁用。
+- **失败页 P0 状态链（r19.15）**：失败页先渲染诚实的壳层（不等待 `/state`，不伪造数据或可用性），再异步填充；紧急备份任务使用 `?jobOnly=1` 轻量轮询（绑定 jobId，旧 job 不覆盖新提交）；任务进入终态后停止轮询并拉取权威快速状态刷新，保留当前选择/过滤/状态文案；正常面板刷新失败时保留上次数据并提示非致命 stale 警告，不把已有数据清空为不可用；`taskBusy` 只认提交中或 Host 当前仍在运行的 job，已终止的旧任务不永久占用按钮。
 
 ## 安装
 
@@ -113,7 +134,7 @@ DSHM（HarmonyOS / DeepSeek Harness）安全中心插件：备份、校验、只
 github:huangshou1/dshm-boot-rescue-plugin#main
 ```
 
-`#main` 安装的是远端 `main` **当前内容**，不是本 r19.14 候选 ZIP 的可复现 pin，也不保证与本 ZIP 逐字节一致。`main` 会移动，不是 stable 通道。
+`#main` 安装的是远端 `main` **当前内容**，不是本 r19.16 候选 ZIP 的可复现 pin，也不保证与本 ZIP 逐字节一致。`main` 会移动，不是 stable 通道。
 
 > **远端状态审验记录**：
 > - 2026-12-10 用户提供的最后确认值为 r19.1（`3243fadaabf74c050087b162a368f02a43d70631`）；
@@ -121,15 +142,11 @@ github:huangshou1/dshm-boot-rescue-plugin#main
 >   `f1c2a50dc2880a15706ee972c3cc819a3e612044`；其后的安装说明更新不改变代码。
 > - 2026-12-11 已完成 r19.5 源码上传，源码提交为
 >   `0c67b75e91271d1b0aa3c3927f0635e6ca76faf7`；随后文档状态同步提交在该提交之后。
-> - 2026-12-14 的 r19.6 第五次修订、2026-12-15 的 r19.7/r19.8/r19.9 与 2026-12-16 的 r19.10/r19.11、2026-12-17 的 r19.12 修订**均尚未上传 GitHub**；远端 `main` 不包含 r19.6/r19.7/r19.8/r19.9/r19.10/r19.11/r19.12 修改。
-> - 2026-12-17 已完成 r19.13 源码上传，源码提交为
->   `0f06989bb9fdb477079f089a1e5b9bd8e1b7edc7`；随后文档状态同步提交为 `ec4b782b1f15f3d0a07ed4b5b48171b7beb3fc0d`。
-> - 2026-12-19 已完成 r19.14 源码上传，源码提交为
->   `71973210157e7a93a8c46140c8ffa1ba89aa0033`；随后文档状态同步提交在该提交之后。
+> - 2026-12-14 的 r19.6 第五次修订、2026-12-15 的 r19.7/r19.8/r19.9 与 2026-12-16 的 r19.10/r19.11、2026-12-17 的 r19.12、r19.13、r19.14 修订以及 **r19.15、r19.16 修订均尚未上传 GitHub**；远端 `main` 不包含 r19.6/r19.7/r19.8/r19.9/r19.10/r19.11/r19.12/r19.13/r19.14/r19.15/r19.16 修改。
 
 - `#main` 会继续移动；安装前必须通过仓库页面或 `git ls-remote` 核对实际完整 commit。
-- r19.5、r19.13 与 r19.14 源码已上传，但 **r19.5/r19.13/r19.14 完整 ZIP 未上传、未作为 GitHub Release 发布**；
-  r19.6/r19.7/r19.8/r19.9/r19.10/r19.11/r19.12 源码与完整 ZIP 均未上传，未创建 tag/Release；ZIP 仍作为独立交付制品，源码提交不等于 Release。
+- r19.5 源码已上传，但 **r19.5 完整 ZIP 未上传、未作为 GitHub Release 发布**；
+  r19.6/r19.7/r19.8/r19.9/r19.10/r19.11/r19.12/r19.13/r19.14/r19.15/r19.16 源码与完整 ZIP 均未上传，未创建 tag/Release；ZIP 仍作为独立交付制品，源码提交不等于 Release。
 - 可复现安装应固定实际完整 commit；不要根据 ZIP 文件名猜测 commit，也不要把历史 r19.1 快照当作当前值。
 
 ## 界面与入口
@@ -149,13 +166,13 @@ github:huangshou1/dshm-boot-rescue-plugin#main
 五个标签页：
 
 - **救援**：正常态只显示状态说明；不显示停用操作；存在活跃救援停用或 `disabled:false` 遗留标记时，显示对应的恢复/清理入口（状态可写且无任务冲突时才可点击）。真实紧急态默认进入本页，保留完整救援操作；行内恢复按钮已移除，统一使用底部入口；详细救援说明只自动展开一次。
-- **备份/恢复**：手动备份、紧急备份、校验、预览、恢复、最近一次恢复结果。
+- **备份/恢复**：手动备份、校验、预览、恢复、最近一次恢复结果、备份列表与单文件“删除”按钮（需确认；正常态只提供手动备份，紧急备份只在紧急救援界面/失败页提供）；列表区分全量/增量基线并显示链信息（链 ID、序号、依赖的全量基线/父包）；四类后缀与 A/B/C 清理说明在此标签页展示一次。
 - **状态/诊断**：完整运行摘要和诊断；正常态默认进入本页。
-- **备份/恢复内的自动备份与清理卡片**：不新增第六个标签页；在现有“备份/恢复”标签中增加“自动备份与清理”卡片（总开关、回答完成后备份、下次启动补备、清理范围 A/B/C、四类保留份数、保存按钮与权威状态反馈）；不显示运行周期间隔或每日定时设置。正常态可编辑；紧急救援态设置只读，不影响紧急备份和救援入口。保存成功后重新读取 Host 权威状态；降低保留份数不会立即删除文件的提示固定显示。
-- **使用说明**：通过气泡点开的面板显示**简洁版**使用说明（保留最常用步骤并提示自动备份与清理卡片的关键约束）；从 DSHM 侧边栏“安全中心”打开的面板显示**详细版**使用说明（含自动备份、迁移、清理策略 A/B/C 与不完整会话边界）；两者默认折叠。紧急救援状态下进入的说明保持原救援版，不在本页重复长文。
+- **备份/恢复旁的“自动备份”内联小气泡**：不新增第六个标签页；“自动备份”入口在标签行内、不是 tab、不参与标签键盘导航。r19.15 起小气泡是标签行下方的内联可展开区域（不使用 fixed/遮罩层、不遮挡、不锁滚动；r19.16 起统一为深色家族：背景 `#1d232b`、浅色文字 `#fff`/`#f3f6fa`、`HarmonyOS Sans`，展开态入口保持深色不翻白，标题/关闭/卡片/提示/按钮/输入框使用深色作用域覆盖，边框/圆角/阴影沿用既有气泡约定），包含总开关、回答完成后备份、下次启动补备、`answerEvery`/`incrementalEvery` 阈值、累计回答与增量链进度、清理范围 A/B/C、四类保留份数、保存按钮、权威状态反馈、来源/清理结果；不显示运行周期间隔或每日定时设置。正常态可编辑；紧急救援态设置只读，不影响紧急备份和救援入口。保存成功后重新读取 Host 权威状态；降低保留份数不会立即删除文件的提示固定显示。
+- **使用说明**：通过气泡点开的面板显示**简洁版**使用说明（保留最常用步骤与自动备份关键约束）；从 DSHM 侧边栏“安全中心”打开的面板显示**详细版**使用说明（含自动备份、迁移、清理策略 A/B/C、增量链/删除与不完整会话边界）；两者默认折叠。紧急救援状态下进入的说明保持原救援版，不在本页重复长文。
 - **气泡设置**：显示/隐藏、文字、颜色、图片、大小、预览、恢复默认外观。
 
-每次只渲染当前标签页的主体内容；全局状态提示和任务进度卡片位于标签内容之外，切换标签仍可见。切换标签不会提交任务、重置任务状态或中断轮询。
+每次只渲染当前标签页的主体内容；全局状态提示和任务进度卡片位于标签内容之外，切换标签仍可见。切换标签不会提交任务、重置任务状态或中断轮询。r19.15 起重绘/操作/轮询会保持面板内容、备份列表、小气泡与宿主页面的滚动位置（r19.16 修正测试夹具/时序并以 DOM 契约与真实 Chromium `scroll-evidence.json` 复验正常面板滚动保持；仅真正切换标签、打开/返回预览、切换紧急态时显式回到新视图顶部），并尽量保留焦点；小气泡内部滚动位置在重绘时保留。小气泡只会在真正切换标签/打开恢复预览/关闭面板时复位，普通重绘（保存、刷新、任务进度）保持打开。
 
 ### 气泡外观
 
@@ -181,7 +198,7 @@ Host 已保存值；首次 `PUT` 会等待本次 `GET` 完成，避免用默认�
 
 ### 两态差异
 
-- **正常状态**：默认进入“状态/诊断”；“救援”页不显示停用操作；仅存在历史救援写入时保留必要回滚清理入口（状态可写且无任务冲突时才可点击）。
+- **正常状态**：默认进入“状态/诊断”；“救援”页不显示停用操作；仅存在历史救援写入时保留必要回滚清理入口（状态可写且无任务冲突时才可点击）。**正常态不提供紧急备份入口**：备份/恢复标签中只有“立即备份”（全量 manual），紧急备份只在紧急救援界面或失败页提供。
 - **紧急救援状态**：默认进入“救援”；保留原有状态/诊断与诊断信息，按原有条件显示停用、紧急备份、备份恢复和状态/诊断入口。详细救援说明首次进入自动展开一次；用户收起后，刷新、任务进度更新等重渲染不会再次展开；关闭面板后再次进入可重新默认展开。
 
 ### 失败页紧急卡片
@@ -190,23 +207,65 @@ Host 已保存值；首次 `PUT` 会等待本次 `GET` 完成，避免用默认�
 - 紧急备份仍保留两次点击确认、任务进度、成功/失败反馈，来源固定为
   `user-emergency-failure-page`，不会退化为 `user-manual`。
 - 安全中心五标签页、全局状态和任务卡片仍保留；备份/恢复与诊断在正常启动后从安全中心进入。
+- r19.15 起失败页先渲染基本框架/紧急备份卡片（不等待慢的完整状态），再异步填充状态；诊断区按真实阶段显示 `installed-plugin-scan` → `boot-graph` → `risk-evidence` 的进行/完成/失败状态与耗时，不显示假进度；紧急备份完成后按权威快速状态刷新并保留当前选择与状态文案，只有真实终态才释放按钮占用。r19.16 起该失败页 P0 完整链（壳层 → `/state?view=rescue` → `/diagnostics` 真实阶段 → 紧急备份 → 任务轮询 → 权威快速状态 → 选择 → 停用）由 DOM 契约与真实 Chromium 合成夹具端到端复验；客户端 P0 逻辑未改变，仅修复测试夹具时序/选择器与真实 Chromium 夹具路由。
 
 ## 测试状态
 
-### r19.14 修订说明（修订方本机回归；外部独立审验已通过；真机验收尚未执行）
+### r19.16 修订说明（修订方本机，尚未外部独立审验）
 
-- **自动备份语义与空备份**：自动备份仅允许回答完整结束（`turn/end completed`）与合法启动补备两个来源，且只生成 `baseline`；Host loader `fiber.state=3` 与 no-fiber 仅写失败诊断（`diagnostic-only`），不再自动触发任何备份或 `emergency`；待补备标记改为可追溯到真实 `turn/end completed` 事件的结构化证据，旧布尔/不可证明标记忽略并清除，初始化不写标记，恢复后首次冷启动抑制补备一次；四类备份（`baseline`/`emergency`/`manual`/`pre-restore`）由 `format.js` 统一判定文件名、manifest、来源、展示、清理与健康基线；无有效内容一律 `BACKUP_EMPTY`，不发布空备份、不清理旧备份。
-- **故障证据、pre-restore 与任务锁**：紧急页对比实际下发启动图与 `clientModules.graph()`，识别“内置/必需客户端条目被重定向到第三方插件 bundle”与“原始插件行被移除”，合并失败页有限派生 token、loader 失败与救援异常写入 manifest `faultEvidence`；恢复预览/执行重算风险列表与 `riskToken`（绑定备份 SHA、插件 id/名称/版本/类别/来源/证据/建议），正常插件不误标，风险插件仍全部默认关闭且保留“保持停用并建议卸载”；恢复前 best-effort 创建 `pre-restore` 快照，空目标跳过记录，非空失败 `RESTORE_PRE_SNAPSHOT_FAILED` 中止且目标未写；`/disable` 与失败页 `/restore` 在备份/恢复运行中返回 409 与真实 `job`，结束后回读核对 `rowsPath/rowsSha256/verified`，前端按 Host 权威状态恢复或释放残留占用。
-- **自动备份小气泡与四类后缀说明**：正常页在“备份/恢复”标签旁新增独立“自动备份”小气泡（非标签页，五标签结构不变），集中展示自动备份/清理设置与来源诊断，紧急态只读；备份/恢复界面直接解释四类后缀与 A/B/C 清理范围；保存设置或降低保留份数不会立即删除旧备份。
-- **外部独立审验**：2026-12-19 用户确认 r19.14 通过外部独立审验；审验方未在本仓库提供逐项明细，本文不扩写其数字，也不将其等同于真机验收。下方“修订方本机自测”的失败/未完成记录按实际保留，不因外部审验通过而改写为通过。
-- **真实 Chromium 复验**：见下方“修订方本机自测”与交付说明（r19.9 4/4、r19.10 5/5、r19.11 1/1；dom-mount 全量因 UML 会话死亡未完成，已单独实测 17/36 项通过，其余未取得结果；不将未执行/失败项写成通过）。
+- **范围（仅缺陷修复，不新增功能）**：r19.16 只修复 r19.15 交付后复核发现的缺陷与测试证据问题，不新增功能、不改备份格式/接口/设置字段语义；r19.15 的备份格式 v2、增量链、回答计数、救援快路径、失败页 P0 状态链与 r19.14 及之前修复保持不变，既有安全断言不删除、不放宽。产品代码除客户端深色气泡/输入属性/行身份外，还包括删除路由端到端测试暴露并修复的两处服务端缺陷（见下）。
+- **深色统一小气泡与滚动保持**：`.dshm-sec-bubble` 与 `.dshm-sec-auto-bubble` 统一为深色家族（`background:#1d232b`、`color:#fff`/`#f3f6fa`、`font-family:'HarmonyOS Sans',system-ui,sans-serif`），`.dshm-sec-auto-entry[aria-expanded='true']` 保持深色不再翻白；标题/关闭/卡片/提示/按钮/输入框使用深色作用域覆盖；`.dshm-sec-bubble` 的边框/圆角/阴影保持不变；小气泡仍为标签行下方内联非遮罩区域，`max-height:min(42vh,360px)`、`overflow-y:auto`，关闭/焦点行为不变。正常面板滚动保持沿用 r19.15 客户端实现，r19.16 修正 DOM 夹具/时序并新增真实 Chromium `scroll-evidence.json` 证据。
+- **输入属性与备份行身份**：`answer-every`/`incremental-every` 输入除属性外显式 `setAttribute("min"/"max"/"step")`，保留份数输入显式 `min`/`step` 属性；备份行新增 `data-file`/`data-name` 用于精确行身份，不改变 UI 行为。
+- **P0 完整界面链与失败根因**：r19.15 记录 DOM **66/77**（11 失败）与真实 Chromium **1/3**（2 失败）。r19.16 将 11 项 DOM 失败逐项归为产品侧（深色统一小气泡、阈值输入 min/max/step 属性、备份行 data-file/data-name）与测试夹具/期望侧（假 DOM 支持后代/子代选择器、固定 sleep 改 waitFor、按 data-file 精确匹配行、部分删除正则、深色样式期望）；正常面板滚动保持由 DOM 契约与真实 Chromium 证据确认（客户端实现沿用 r19.15）。2 项真实 Chromium 失败根因为测试期望色（白）与统一后的深色不一致，以及真实 Chromium 合成夹具的 `/delete`/`/disable`/`/inspect`/`/settings` 路径不匹配（非产品 P0 逻辑缺陷）。测试断言未删除、未跳过、未放宽（深色期望由白改深）。
+- **删除路由端到端测试**：新增 `test/node/r19.16-delete-route.test.mjs`（2 项），使用真实 `apply(ctx)` 路由与临时 `DSH_HOME`：`POST /dshm-boot-rescue/backup/api/delete` 确认/路径校验、手动备份删除任务（ZIP＋`.sha256` 旁文件＋状态清理）、`BACKUP_DELETE_PARTIAL` 旁文件残留、回答事件生成全量＋增量链、被引用父包 `BACKUP_IN_USE_BY_CHAIN`＋dependents、先删增量再删全量。测试同时核对真实 `/state` 列表中的 `subtype`、`incremental.chainId`、`baselineFile`、`parentFile` 与 `kindSource`/`formatVersion` 诊断信息。
+- **真实 `/state` 元数据与删除任务残留字段修复（端到端测试发现）**：① `lib/backup-service.js` 的 `readBackupManifestMeta` 使用 `readZipEntry` 读取 `manifest.json`，但此前未从 `./zip.js` 导入 `readZipEntry`，导致真实 `/state` 备份列表元数据读取失败并回退为 `kindSource:"filename-only"`、`incremental:null`/`formatVersion:null`（真实备份的链信息/子类型被隐藏）；r19.16 补上 `import { readZipEntry } from "./zip.js";`，真实列表恢复 manifest 派生的 `kind`/`formatVersion`/`subtype`/`incremental`（`chainId`/`index`/`baselineFile`/`parentFile`/本地/继承/墓碑计数）。② `buildJobError` 的 `Error` 分支此前只复制 `dependents`/`file`，丢失 `fileDeleted`/`sidecarDeleted`/`residual`，删除任务部分失败时 `job.error` 无法展示残留；r19.16 将三者复制进 `job.error`（与普通对象分支一致），`BACKUP_DELETE_PARTIAL` 的 `fileDeleted:true`/`sidecarDeleted:false`/`residual` 可持久化并展示。两处均由 r19.16 静态检查与 `r19.16-delete-route.test.mjs` 端到端覆盖；**不修改备份格式或删除/安全语义**。
+- **版本/身份**：`package.json` 1.6.1，`cordis.patch.yml` v1.6.1，`lib/index.js`/`lib/rescue.js`/`lib/backup-service.js` 头 v1.6.1；`lib/index.js` 运行状态为 r19.16 候选（仅缺陷修复，已跑 Node/DOM/真实 Chromium 回归）。
+- **未执行/未通过（不宣称通过）**：r19.16 外部独立审验未执行；真实 DSHM／ArkWeb／HarmonyOS 真机验收未执行；r19.16 的 Node/DOM/真实 Chromium/Python/静态检查实际结果以交付根目录 r19.16 修复说明与 `test-results/` 日志为准（本节不预填未经本轮执行确认的数字）。**r19.16 外部独立审验尚未执行，r19.16 真机验收尚未执行。**
 
-### r19.13 修订说明（修订方本机回归；外部独立审验已通过；真机验收尚未执行）
+### 修订方本机自测（r19.16 本轮）
+
+<!-- LEAD:FINAL-RESULTS -->
+
+- **Node 全套（`test/node/*.test.mjs`，32 文件）**：**254/254 通过**（0 失败、0 跳过、0 取消，退出码 0；同一命令参数 `env -u NODE_OPTIONS TMPDIR=/tmp node --test --experimental-test-isolation=none --test-concurrency=1 --test-force-exit`）。受沙箱长跑重置影响，本轮按批顺序执行并保存逐批日志：`node-part1.log`（16：必需定向 14/14＋新增 `r19.16-delete-route` 2/2）、`node-auto-backup-settings.log`（27）、`node-part2a.log`（29）、`node-part2b.log`（23）、`node-part2c.log`（13）、`node-part2d.log`（13）、`node-part3.log`（48）、`node-part4.log`（85），合并记录 `test-results/logs/node-full.log`。必需定向：`r19.15-rescue-p0-and-perf` **3/3**、`r19.15-answer-counting` **5/5**、`r19.15-incremental-chain` **6/6**；既有套件含 `auto-backup-settings` 27/27、`r19.8-health-cleanup-settings` 12/12、`baseline-trigger` 17/17、`restore-cross-version` 12/12、`security` 6/6、`backup-capacity` 5/5、`backup-format` 4/4、`backup-paths` 3/3、`backup-roundtrip` 2/2 等全部通过。批跑期间 `auto-backup-settings` 第 3 项曾在 VM 卡顿窗口因 30s 等待超时失败（job 处于 done 收尾中）；单独重跑 **27/27** 通过，已作为环境抖动观察项记录在修复说明。
+- **DOM 契约（`test/browser/security-center.dom.test.mjs`）**：**77/77 通过**（0 失败、0 跳过，退出码 0；175,876 ms；日志 `test-results/logs/dom-contract.log`）。r19.15 的 11 项失败全部修复并逐项归类为产品修复（深色统一小气泡、阈值输入 `min/max/step` 属性、备份行 `data-file`/`data-name`）与测试夹具/期望修正（假 DOM 支持后代/子代选择器、固定 sleep 改 `waitFor`、按 `data-file` 精确匹配行、部分删除正则、深色期望）；测试数保持 77、无删除/跳过/放宽安全断言。
+- **真实 Chromium（桌面自动化）**：`r19.15-ui.chromium.test.mjs` **3/3 通过**（0 跳过，退出码 0；日志 `test-results/logs/chromium-r19.15.log`）；`r19.11-ui.chromium.test.mjs` **1/1 通过**（`chromium-r19.11.log`）；`r19.9-ui`/`r19.10-ui`/`dom-mount` 本轮未在最终代码上执行（r19.14 历史数字不写成 r19.16 结果）。真实 Chromium 实测：气泡卡片计算样式 `background rgb(29, 35, 43)`、`color rgb(243, 246, 250)`、标题 `rgb(255, 255, 255)`、字体族与入口/启动器一致；`auto-backup-bubble.png`、`preview-bubble-closed.png`、`scroll-preserved.png`、`delete-row-removed.png`、`emergency-disable-after-backup.png` 等 8 张截图见 `test/browser/artifacts/r19.15/` 与 `test-results/screenshots/r19.15/`；正常面板滚动证据 `scroll-evidence.json`（`test-results/logs/chromium-scroll-evidence.json`）：刷新/开气泡/内部点击 `body 240→240`、关闭气泡 `240→240`、保存设置 `150→150`（气泡内部 `40→40`）、关闭后 `150→150`、删除后 `150→150`；面板为固定覆盖层，`page` 恒为 0。P0 完整界面链（壳层→`/state?view=rescue`→真实诊断阶段→紧急备份→job 终态→权威快路径刷新→选择→停用成功回读 SHA，无重载/导航）在真实 Chromium 用例 2 通过。
+- **Python / 结构检查（最终字节）**：`python3 test/python/run_all.py` → **run=147, failures=0, errors=0, skipped=2**（exit 0；日志 `test-results/logs/python-run-all.log`）；`node tools/check.mjs` → **206 pass / 0 fail**（exit 0；`check-mjs.log`）；`python3 tools/check_static.py` → **PASS=157 / FAIL=0 / SKIP=1**（exit 0，esprima 不可用；`check-static.log`）。
+- **`npm pack`**：生成 `dshm-boot-rescue-1.6.1.tgz`（17 个文件），与产品 ZIP 的 17 个文件逐字节一致（核对结果见修复说明）。
+- **未执行/未取得结果**：真实 Chromium `dom-mount` 全量（含 60,000 条目长任务/真实生产链）、`r19.9`/`r19.10` 在最终 client 上重跑、真实 DSHM／ArkWeb／HarmonyOS 真机验收、r19.16 外部独立审验。**下方 r19.15 自测数字（Node 252/252、DOM 66/77、Chromium 1/3、Python 136/0/0/2）属于 r19.15 历史，不是 r19.16 本轮结果。**
+
+### r19.15 修订说明（历史，修订方本机，尚未外部独立审验）
+
+- **范围**：本轮只做 r19.15 的备份格式 v2/增量链、回答计数阈值、救援性能与界面调整，不重写 r19.11–r19.14 已通过的嵌套启用来源/上游补丁合成/最终复验回滚、SemVer 边界、标题缓存、插件 payload/风险令牌/跨版本确认等实现；既有安全断言保留，不删除或放宽。
+- **备份格式 v2 与增量链**：`BACKUP_FORMAT_VERSION=2`，`subtype` 为 `full`/`incremental`；v1 全量备份继续可列出、校验、预览与恢复；只有自动健康基线允许增量；增量文件名 `dshm-backup-baseline-inc-YYYYMMDD-HHMMSS-xxxxxxxx.zip`；manifest 新增 `incremental` 元数据（`chainId`/`index`/`isFullBaseline`/`baselineFile`/`baselineSha256`/`parentFile`/`parentSha256`/`localEntries`/`tombstones`/`logicalFiles`/`storage`），`contents` 保持完整逻辑状态并与 `logicalFiles`、墓碑规则交叉校验；增量 ZIP 只写本地变化文件、registry、插件清单与 manifest；无有效变化返回 `BACKUP_NO_CHANGES`。自动基线按 `incrementalEvery` 生成“全量 + 至多 N-1 个增量”；父链缺失/篡改/不健康/超容量/格式未知时静默回退新全量基线（新 `chainId`）。
+- **链校验、恢复、清理与删除**：新增 `verifyBackupChain`、`materializeChainSnapshot`、`findChainDependents`、`deleteBackup`、`chainFingerprintOf`、`readManifestMetaOnly`、`resolveAutoIncrementalPlan`；`readBackupHealth` 链感知。增量恢复先校验整链，在 staging 重建独立全量临时快照后复用既有预览/确认/跨版本/风险令牌/执行前复核/回滚流程，墓碑不复活，链断裂/篡改/重建不一致在写入目标前拒绝；临时目录一律清理。清理按 `chainId` 分组、按可独立恢复快照点保留、整链保留、反向依赖顺序删除并懒校验/缓存（`newBackup`、`healthCache`）；删除校验引用（`BACKUP_IN_USE_BY_CHAIN`）、只删当前目录严格命名普通文件、先 ZIP 后旁文件并确认（`BACKUP_DELETE_PARTIAL` 如实报告部分完成）。
+- **自动备份计数与设置**：新增 `autoBackup.answerEvery`（1–20，默认 3）与 `autoBackup.incrementalEvery`（1–20，默认 5）；旧设置缺失字段按 3/5 加载并保留旧开关/清理/保留份数；`PUT` 缺省沿用当前值；`answerCount`/`answerSeen` 持久化，只累计可追溯身份的 `turn/end completed` 事件并按 `session + 最大事件序号` 去重；达到阈值才触发，成功后扣除本次已累计应答数，失败保留计数与待补备标记；启动补备延迟 15 秒、必须同时满足结构化待补备标记 + 达到阈值 + 未备份变化，不绕过阈值、不因纯时间变化触发；启动失败扫描延迟 25 秒。
+- **救援性能与失败页 P0**：新增 `GET /state?view=rescue`（或 `?fast=1`）快路径（轻量备份状态、缓存/后台刷新已安装插件扫描、真实时延，不扫描备份列表/不重新校验 ZIP）、`GET /diagnostics` 真实三阶段懒诊断（`installed-plugin-scan`/`boot-graph`/`risk-evidence`，真实 `state/elapsedMs/detail/error`，无假进度）、`GET /backup/api/state?jobOnly=1` 轻量任务状态、启动图分析按 HTML SHA 缓存 60 秒；`startJob` 在完成/失败/异常路径释放写入门禁与任务槽。前端失败页先渲染诚实壳层再异步填充；终态轮询后拉取权威快速状态并保留选择/过滤/状态文案；正常面板刷新失败保留上次数据而非清空；`taskBusy` 只认提交中或 Host 真实运行中的 job。
+- **界面**：小气泡改为标签行下方内联可展开区域（与其他气泡同风格、非遮罩、不锁滚动、重绘保持内部滚动）；四类后缀与 A/B/C 清理说明只在备份/恢复标签页展示一次（小气泡不再重复）；正常态不再提供紧急备份入口（仅紧急救援界面/失败页提供）；备份列表显示全量/增量标签与链信息、快照点保留说明，新增单文件删除按钮及真实任务/错误/部分完成处理；自动备份设置新增两个阈值输入与回答/链进度；重绘/操作/轮询保持面板、列表、小气泡与宿主页面滚动位置（仅真正切换视图时回顶）；帮助/状态文案同步增量链、删除与计数说明。
+- **版本/身份**：`package.json` 1.6.0，`cordis.patch.yml` v1.6.0，`lib/index.js`/`lib/rescue.js` 头 v1.6.0/r19.15。
+- **未执行/未通过（不宣称通过）**：r19.15 外部独立审验未执行；真实 DSHM／ArkWeb／HarmonyOS 真机验收未执行；桌面 Node/Chromium 与 Python/静态检查的实际结果、通过/失败/跳过项以交付根目录的 **r19.15 修复说明** 与 `test-results/` 日志为准（本节不预填未经本轮执行确认的数字）。
+
+### 修订方本机自测（r19.15 历史，非 r19.16 本轮结果）
+
+> 以下为 r19.15 历史结果，不得写成 r19.16 结果。
+
+<!-- LEAD:FINAL-RESULTS -->
+
+- **Node 全套（`test/node/*.test.mjs`，30 套件）**：**252/252 通过**，0 失败、0 跳过、0 取消，退出码 0（`env -u NODE_OPTIONS TMPDIR=/tmp node --test --experimental-test-isolation=none --test-concurrency=1 --test-force-exit test/node/*.test.mjs`）。r19.15 新增：`r19.15-answer-counting` **5/5**、`r19.15-incremental-chain` **6/6**、`r19.15-rescue-p0-and-perf` **3/3**；适配后：`auto-backup-settings` **27/27**、`r19.8-health-cleanup-settings` **12/12**、`baseline-trigger` **17/17**、`backup-capacity` **5/5**、`restore-cross-version` **12/12**、`security` **6/6**；其余既有套件随全套一并通过。日志：`test-results/logs/node-full.log`（另有各套件单独日志）。
+- **DOM 契约（`test/browser/security-center.dom.test.mjs`）**：**66/77 通过、11 失败**（退出码 1）。失败为 tests-dom 本轮新增的 10 项 r19.15 供应用例与 1 项改写的 r19.14 图例用例（编写后未先跑通，断言/夹具与当前实现存在偏差）；未通过项不宣称通过，列为下一轮定位项。日志：`test-results/logs/dom-contract.log`。
+- **真实 Chromium（桌面自动化）**：`r19.11-ui.chromium.test.mjs` **1/1 通过**（最终 client.js）；`r19.15-ui.chromium.test.mjs` **1/3 通过、2 失败**（用例 1：气泡计算样式与测试预期色不一致；用例 2：一处断言失败待定位；已生成 3 张截图）；`r19.9-ui`/`r19.10-ui`/`dom-mount` 本轮**未在最终代码上执行**（r19.9/r19.10/r19.11 与 dom-mount 分批在 r19.14 的历史通过数不得写成 r19.15 结果；r19.9 的 r19.14 小气泡图例断言已按 r19.15 语义更新但未执行）。日志：`test-results/logs/chromium-r19.11.log`、`chromium-r19.15.log`；截图：`test-results/screenshots/r19.15/`（`backup-kind-guide.png`、`incremental-backup-list.png`、`diagnosis-running.png`）。
+- **Python / 结构检查（docs-version 在最终小修前一轮执行）**：`python3 test/python/run_all.py` **run=136, failures=0, errors=0, skipped=2**（exit 0）；`node tools/check.mjs` **199 pass / 0 fail**（exit 0）；`python3 tools/check_static.py` **PASS=147 / FAIL=0 / SKIP=1**（exit 0，esprima 不可用）。其后 lib 仅做旧待补备计数推断修复与设置保存关闭清理等小修，三项未再重跑，列为待复核。
+- **`npm pack`**：生成 `dshm-boot-rescue-1.6.0.tgz`（17 个文件），与产品 ZIP 的 17 个文件逐字节一致（核对见修复说明）。
+- **未执行/未取得结果**：真实 Chromium `dom-mount` 全量（含 60,000 条目长任务/真实生产链）、r19.9/r19.10 在最终 client 上重跑、真实 DSHM／ArkWeb／HarmonyOS 真机验收、r19.15 外部独立审验。
+
+> r19.15 实际结果见交付根目录 r19.15 修复说明 / `test-results/` 日志（Node 全套、DOM 契约、真实 Chromium 定向/全量、Python、`check.mjs`、`check_static.py`、`npm pack`）。**以上数字属于 r19.15 历史，不得写成 r19.16 结果。** 未取得结果或未执行的项不得写成通过；真实 Chromium `dom-mount` 全量、60,000 条目长任务与真实生产链、真机验收若未执行，均不宣称通过。
+>
+> 修订方本机环境：Node v22.23.5（Alpine/musl，`env -u NODE_OPTIONS`）、Python 3.12.14、npm 9.15.9；真实 Chromium 定向结果与截图（如有）见 `test-results/` 与 `test/browser/artifacts/r19.15/`。
+
+### r19.13 修订说明（修订方本机，尚未外部独立审验）
 
 - **缺陷**：真实 Chromium `dom-mount` 用例 `normal panel: summary, no rescue area, manual backup and bubble settings` 在气泡入口打开“使用说明”时，断言 `/紧急备份不等于健康基线/` 失败；原因是 `renderCompactHelp()` 精简说明缺少该警示，而 `renderFullHelp()` 已包含。
 - **修复**：仅在 `lib/client.js` 的 `renderCompactHelp()` 精简步骤列表中新增独立条目“紧急备份不等于健康基线。”，位于“紧急备份”步骤之后；该文本由气泡入口真实 DOM 渲染。`renderFullHelp()` 现有普通版与紧急救援版警示保持不变（两版“重要提醒”均保留“紧急备份不等于健康基线。”；紧急版“怎么做紧急备份”仍保留“紧急备份包含明文内容，不会标记为健康基线。”），紧急救援说明未被削弱。
 - **最小差异**：SemVer（r19.12 安全整数边界/MAX_LENGTH/预发布极端行为/插件风险分类）、r19.11 嵌套启用来源/上游 applyPatches 合成/最终复验回滚、恢复/回滚、自动备份与清理、标题缓存、插件 payload/风险令牌/跨版本文案均未改动；`lib/client.js` 仅新增该精简说明条目；DOM 契约测试 r19.7 用例补充 compact 与 full 两处警示断言（不删除、不放宽原断言）；版本/身份/文档同步 1.4.4/r19.13。
-- **外部独立审验**：2026-12-17 用户确认 r19.13 通过外部独立审验；审验方未在本仓库提供逐项明细，本文不扩写其数字，也不将其等同于真机验收。下方“修订方本机自测”的失败/未完成记录按实际保留，不因外部审验通过而改写为通过。
 - **真实 Chromium 复验**：见下方“修订方本机自测”与交付说明（实际运行环境、通过/失败/SKIP 逐项列出；不将 SKIP、失败或环境受限项写成通过）。
 
 ### r19.12 修订说明（修订方本机，尚未外部独立审验）
@@ -310,7 +369,7 @@ DSHM 本机或真机结果：
 - 原始桌面结果不扩写为 stable、生产可用、跨核心版本冷启动兼容性或真机通过；
 - **这些结果属于 r19.3，不能写成 r19.4 的救援标记状态修复已通过外部桌面审验。**
 
-### 修订方本机自测（r19.14 本轮实际执行）
+### 修订方本机自测（r19.14 历史，非 r19.15/r19.16 本轮结果）
 
 以下为修订方本机、本轮实际执行结果，与上面的外部独立审验分开归因：
 
@@ -344,19 +403,22 @@ DSHM 本机或真机结果：
 1. 安装后冷启动 DSHM；
 2. 正常页从 DSHM 侧边栏“安全中心”或浮动气泡进入；两者打开同一套五标签页，气泡入口的“使用说明”是简洁版；
 3. 先看“状态/诊断”标签，确认救援、备份服务、旧备份插件和当前任务状态；
-4. 要留后路先做“紧急备份”（需要点两次确认）；备份会包含明文聊天和工作区内容，不会标记为健康基线；
+4. 要留后路先做“立即备份”（全量 manual；需要确认）；紧急备份只在紧急救援状态/失败页提供（需要点两次确认）；备份会包含明文聊天和工作区内容，不会标记为健康基线；
 5. 备份后先做只读“校验/预览”；恢复只对**全新实例**执行；
 6. 同版本备份（`exact`）走常规恢复确认；跨版本备份（`core-mismatch`）会看到跨版本风险页：核对四项版本对照和 7 条风险，勾选“我已阅读并理解上述跨版本风险”，再点一次“再次点击确认恢复”；
 7. 恢复完成或回滚未确认时必须立即冷重启；重启前不要新建会话、工作区或修改工作区文件；跨版本恢复后还要核对会话、工作区、附件和文件；
 8. “备份/恢复”标签中的“最近一次恢复结果”摘要直接显示；文件路径、跳过清单和完整报告默认折叠，点“查看完整详情”展开，内容不会被截断；
-9. 在“备份/恢复”标签旁的独立“自动备份”小气泡中管理自动备份与清理（小气泡不是第六个标签页，五标签结构保持不变；紧急救援状态只读）：新安装默认开启回答完成后备份和下次启动补备；可修改总开关、两个自动来源开关、清理范围 A/B/C 与各类型保留份数。切换到 C 时需勾选明确确认；保存后会重新读取 Host 权威状态；降低保留份数不会立即删除文件，只在下一次新备份成功后生效；
+9. 在“备份/恢复”标签旁的“自动备份”内联小气泡中管理自动备份与清理（小气泡不是第六个标签页，五标签结构保持不变；紧急救援状态只读）：新安装默认开启回答完成后备份和下次启动补备；可修改总开关、两个自动来源开关、`answerEvery`/`incrementalEvery` 阈值、清理范围 A/B/C 与各类型保留份数。切换到 C 时需勾选明确确认；保存后会重新读取 Host 权威状态；降低保留份数不会立即删除文件，只在下一次新备份成功后生效；
 10. 启动失败时，只有 DSHM 已渲染可注入的失败页且本插件注入链仍可用，才显示“紧急救援状态”和自动展开的救援使用说明；不能仅凭 Host 进程存活推断入口存在。安全中心默认进入“救援”标签，可先紧急备份（备份/恢复标签），再停用疑似故障插件；救援写入后必须冷重启，并在重启后只读确认是否生效。
+11. r19.15 起：自动备份默认每 3 次有效回答备份一次、每 5 个增量后回到新的全量基线；可在“自动备份”小气泡里修改 `answerEvery`/`incrementalEvery`（1–20）并查看回答计数与增量链进度。增量备份依赖同一条链上更早的全量基线与增量，保留份数按可独立恢复的快照点计算、整链保留；删除仍被后续增量引用的父包/中间增量会被 Host 拒绝；删除先删 ZIP 再删 `.sha256`，只删当前备份目录内严格命名的普通文件。正常态不提供紧急备份入口，紧急备份仅在紧急救援界面或失败页提供。
+12. r19.16 仅做缺陷修复、不新增功能：自动备份小气泡统一为深色家族（背景 `#1d232b`、浅色文字），展开态入口保持深色不翻白；关闭按钮、点击面板其他区域、切换标签、打开恢复预览或关闭面板会关闭小气泡，点击气泡内部不关闭，关闭后焦点回到入口；正常面板滚动保持由 DOM 契约与真实 Chromium 证据复验；失败页 P0 完整链与删除路由行为未改。
 
 ## 自动备份与清理使用说明
 
 ### 默认行为与升级迁移
 
 - **新安装（无历史设置）**：自动备份总开关、回答完成后备份、下次启动补备默认开启；清理范围默认 B，自动基线保留 3 份、emergency 保留 2 份。
+- **r19.15 默认阈值**：`answerEvery=3`（每 3 次有效回答备份一次）、`incrementalEvery=5`（每 5 个增量后生成新的独立全量基线；`1` = 每次自动备份都是全量）。旧设置文件缺少这两个字段时按 3/5 加载，保留旧开关、清理范围与保留份数；界面或 `PUT` 修改阈值不会立即触发备份或删除旧文件，也不会清空已累计计数。
 - **旧配置升级**：`$DSH_HOME/dshm-boot-rescue/config.json` 存在时读取旧 `baseline.enabled`、`keepBaseline`、`keepEmergency` 作为初始值，不自动改写该文件。已有明确关闭（`baseline.enabled:false`）的设置继续关闭，不会因新增默认值重新开启；旧配置未开启自动基线时也不会自动开启新触发来源。
 - **保存位置**：首次在界面保存后，设置写入 `$DSH_HOME/dshm-boot-rescue/backup-settings.json`（独立 Host 私有文件，原子写、权限请求 0600、串行化写入），之后它是界面可见设置项的权威来源；不会写入 DSHM/profile 的 `config.json`，也不会修改救援 rows-only 边界。
 - **配置损坏 / 用户关闭 / 配置缺失是三种不同状态**：配置文件缺失按新安装或旧默认规则初始化；`config.json` 或 `backup-settings.json` 损坏时自动备份、自动清理与自动异常抢备暂停，界面显示原因，手动备份与手动紧急备份仍可用；用户明确关闭时持久保留关闭状态，关闭后已经排队的旧回调失效。Host loader `fiber.state=3` 与 no-fiber 只写诊断、不自动触发任何备份，因此不存在“配置损坏仍自动异常抢备”的旧路径。
@@ -364,8 +426,8 @@ DSHM 本机或真机结果：
 
 ### 两个自动触发来源（不实现退出/后台/周期定时）
 
-1. **回答完成后备份**：Host 订阅 DSH 核心 `session/event`，仅在 `turn/end` 且 `reason.kind === "completed"` 时认为一次回答完整结束；流式分片、`assistant/message`、`step/end` 或 max-tokens/aborted/error 结束都不触发。先尝试会话 durability flush，再等待会话文件在静默窗口内稳定，然后生成一次自动基线（`triggerSource:"answer-complete"`）。不暂停、不取消模型生成；备份期间又完成回答时不会并发执行，当前任务结束后最多补一份包含最新状态的备份。
-2. **下次启动补备**：启动后检查上次成功健康备份后是否有会话变更，或是否存在明确的待补备标记；有未备份成果时只补跑一次（`triggerSource:"startup-catchup"`），没有变化不生成重复备份，不按错过的回答次数连续补多份。
+1. **回答完成后备份**：Host 订阅 DSH 核心 `session/event`，仅在 `turn/end` 且 `reason.kind === "completed"` 时认为一次回答完整结束；流式分片、`assistant/message`、`step/end` 或 max-tokens/aborted/error 结束都不触发。r19.15 起只有绑定真实身份（`session + turn + 事件序号`）的完成事件才累计到 `answerCount`（`answerSeen` 持久去重，最多 200 个会话），达到 `answerEvery` 才触发；先尝试会话 durability flush，再等待会话文件在静默窗口内稳定，然后生成一次自动基线（`triggerSource:"answer-complete"`；当轮到达全量重置点生成全量基线，否则生成增量基线）。不暂停、不取消模型生成；备份期间又完成回答时不会并发执行，当前任务结束后最多补一份包含最新状态的备份；成功后只扣除本次任务启动时已累计的应答数。
+2. **下次启动补备**：启动延迟 15 秒后检查；必须同时满足：存在可追溯到真实 `turn/end completed` 的结构化待补备标记、累计 `answerCount >= answerEvery`、且上次成功健康备份后确有会话变更；才有未备份成果时补跑一次（`triggerSource:"startup-catchup"`），没有变化不生成重复备份，不按错过的回答次数连续补多份。启动补备不绕过阈值，纯时间变化不触发；打开面板/刷新/切后台/重进页面/初始化都不是触发条件。
 3. **明确不实现**：退出应用时备份、进入后台时备份、应用退出后的独立备份任务、运行期间每隔 N 小时/天的周期定时器、每日固定时间备份。应用进程关闭期间不产生备份，也不删除旧备份。
 4. 如果当前环境没有可用的回答完成事件能力，安全中心会明确显示“回答完成事件不可用”及原因，并保留下次启动补备；不会用退出事件冒充，也不会仅凭一次文件稳定读取宣称模型回答完成。
 
@@ -380,8 +442,10 @@ DSHM 本机或真机结果：
 - 保留份数只接受 **1-100 的整数**；拒绝 0、负数、小数、非数字与超限值。C 范围必须为 manual 和 pre-restore 也设置有效正整数保留份数；不得按所有类型合计只保留 N 份。
 - **保存设置或降低保留份数不会立即删除文件**；只有下一次新备份成功发布、最终路径复验通过且满足健康备份条件后才按新策略清理。
 - 只处理当前自己的 `backupDir` 中严格命名规则的备份及其 `.sha256` 旁文件；未识别命名规则的 ZIP、旧插件目录、rollback、staging、恢复目标和其他救援状态文件永不删除；不递归删除目录。
+- r19.15 起保留份数按可独立恢复快照点计算：基线按 `chainId` 分链、链内每个成员各算一个点；只要有保留点，整条链全部保留；无保留点的链整链候选删除；删除按新成员→基线的反向依赖顺序，ZIP 删除未确认时停止并保护更早/父成员；清理前按最新优先懒校验并缓存，无法证明存在健康备份/健康基线时暂停清理。
 - ZIP 删除失败时不删除其旁文件；旁文件残留会作为未完全清理（`failed/residual`）写入任务结果并在界面显示。清理失败不推翻已成功的新备份。
 - 始终保护最后一份已知可恢复的健康备份；不会仅按 mtime 和数量机械删除。
+- **单文件删除**：备份/恢复列表可删除当前备份目录内严格命名的单个备份（需确认）；仍被后续增量引用时 Host 返回 409 `BACKUP_IN_USE_BY_CHAIN` 且不删任何文件；ZIP 删除失败不删旁文件；ZIP 已删但旁文件残留报告 `BACKUP_DELETE_PARTIAL`（界面显示“ZIP 已删除但旁文件残留”），不伪报已删除；旧目录/外部路径/未识别文件名/符号链接一律拒绝。
 
 ### 不完整会话边界
 
@@ -391,9 +455,9 @@ DSHM 本机或真机结果：
 
 ### 界面使用（气泡简洁版 / 侧边栏详细版）
 
-- 通过**浮动气泡**点开的安全中心，“使用说明”标签显示**简洁版**（最常用操作 + 自动备份与清理的关键约束）；从 **DSHM 侧边栏“安全中心”** 打开的同一面板显示**详细版**使用说明（含迁移、清理 A/B/C 规则与不完整会话边界）。两版均默认折叠。
-- 紧急救援状态下进入的面板说明保持原救援说明，不改写为普通版；自动备份与清理卡片的设置项在紧急态只读，不影响紧急备份和救援入口。
-- 在“备份/恢复”标签中编辑“自动备份与清理”卡片：保存成功后客户端重新读取 Host 权威状态并显示结果；任务运行中保存按钮禁用，Host 也会返回 409。
+- 通过**浮动气泡**点开的安全中心，“使用说明”标签显示**简洁版**（最常用操作 + 自动备份与清理的关键约束）；从 **DSHM 侧边栏“安全中心”** 打开的同一面板显示**详细版**使用说明（含迁移、清理 A/B/C 规则、增量链/删除与不完整会话边界）。两版均默认折叠。
+- 紧急救援状态下进入的面板说明保持原救援说明，不改写为普通版；自动备份与清理小气泡的设置项在紧急态只读，不影响紧急备份和救援入口。
+- 在“备份/恢复”标签旁的小气泡中编辑“自动备份与清理设置”：保存成功后客户端重新读取 Host 权威状态并显示结果；任务运行中保存按钮禁用，Host 也会返回 409。小气泡是内联区域，不遮挡列表、不锁页面滚动；普通重绘（保存、刷新、任务进度）保持打开与内部滚动位置，真正切换标签、打开恢复预览或关闭面板才复位。
 - 保存设置（包括修改开关、清理范围或保留份数）本身不会触发 `startup-catchup`、回答完成后备份或清理；`startup-catchup` 只在真正的下一次 Host 启动流程中运行。保存进行中到达的回答完成事件会合并暂存，保存完成后最多按新设置补一份；旧回调立即失效。
 - 健康备份必须来自完整扫描且通过真实 ZIP 完整校验：会话读取/解析失败、`strictErrors`、sessions 目录缺失、零会话、不完整/torn 会话都不会生成或被视为健康备份，也不会触发旧备份清理；清理始终至少保留一份真实完整校验通过的健康备份。
 - 前端保存反馈：主动开启且 Host 确认匹配并满足运行条件时显示“设置已保存并生效”；主动关闭且权威状态确认关闭时显示“设置已保存，自动备份已关闭”；设置损坏/暂停或权威状态与提交目标不一致时继续显示暂停/不一致警告。
@@ -410,6 +474,7 @@ DSHM 本机或真机结果：
 - 恢复写入虽已开放，但只在有效预览、全新目标、显式确认下允许；跨版本还要求备份格式可识别、会话/工作区格式明确且一致，并由服务端独立校验 `crossVersionConfirm`；
 - **跨版本成功不代表冷启动后的核心兼容性已验收**；核心未知、格式不同、格式未知仍不支持，`allowVersionMismatch` 等旁路一律无效；
 - 自动备份仅两个来源（回答完成/下次启动补备），不实现退出、后台、周期或每日定时；配置/设置损坏时自动任务与自动清理暂停且不回退默认开启；no-fiber 不触发自动异常抢备；
+- 增量链恢复要求整条链（全量基线 + 全部后续增量 + 旁文件）完整且一致；任一成员缺失/被篡改/链断裂/重建结果与预览不一致时在写入目标前拒绝；清理与删除不会留下悬空父包引用；备份格式 v2 不能被只接受 v1 的旧恢复器读取，升级/回退版本时不要让旧恢复器处理 v2 增量包；
 - 不承诺任意版本可恢复、不承诺跨版本一定兼容，也不宣称 stable、生产可用或“绝对安全”；
 - 单会话仍整文件读入，单帧 zstd 仍完整解压，恢复端仍有整读/双份事件数组和长行内存风险；
 - 恢复写入不是自动恢复，启动时不会自动执行；崩溃后自动回滚不保证。

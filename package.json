@@ -1,7 +1,7 @@
 {
   "name": "dshm-boot-rescue",
-  "version": "1.5.0",
-  "description": "DSHM（HarmonyOS DeepSeek Harness）安全中心：启动救援 + 救援快照/回滚 + 完整备份/校验/导入预览/全新实例恢复（同核心版本，或数据格式一致且经服务端独立确认的跨核心版本）。纯宿主插件，零第三方运行依赖、零静态 inject、无 dsh.client。",
+  "version": "1.6.1",
+  "description": "DSHM（HarmonyOS DeepSeek Harness）安全中心：启动救援 + 救援快照/回滚 + 完整备份/校验/导入预览/全新实例恢复（同核心版本，或数据格式一致且经服务端独立确认的跨核心版本）；r19.16 修复失败页 P0 完整界面链、统一自动备份小气泡深色样式并修复正常面板滚动保持；r19.15 新增周期全量＋文件级增量自动基线、每 N 次回答备份一次、增量链验证恢复与依赖链清理。纯宿主插件，零第三方运行依赖、零静态 inject、无 dsh.client。",
   "private": false,
   "type": "module",
   "main": "lib/index.js",
