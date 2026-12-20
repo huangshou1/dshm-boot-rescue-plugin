@@ -28,7 +28,18 @@ DSHM（HarmonyOS / DeepSeek Harness）安全中心插件：备份、校验、只
 - **恢复写入已在代码中开放**：`exact` 同版本恢复继续可用；核心/上游不同、但**备份格式、会话格式、工作区格式明确且一致**时，开放“跨版本只读预览 + 服务端独立校验的显式确认”受限路径。
 - 跨版本写入成功只代表文件级校验与恢复后复验通过，**不代表目标核心已通过冷启动兼容性验收**，也不代表会话、工作区、附件在重启后一定可用。
 - 真机文件选择器、GIF、触摸操作、大图内存、透明图片呈现，以及真实 ArkWeb 冷启动时序，仍需设备复核。
-- **r19.18 只在本地交付候选制品：不上传 GitHub、不创建 tag/Release、不在 Issue 评论。** r19.17 的源码/文档历史提交与 ZIP 交付状态保持既有记录；r19.15/r19.16 的 GitHub 状态保持历史记录。
+- **r19.18 源码与文档已上传 GitHub（2026-12-20，用户明确指示）；产品 ZIP、测试源码 ZIP、`test/`、`tools/`、日志、截图、修复说明、交接提示词与上传记录未上传；未创建 tag/Release、未评论 Issue、未 force push。** 上传前远端 `main` 为 `768cfcd46e8380fc9094dc283418513ca0b4df55`；源码提交 `c1`：`a7f23ed58fe1e3f8cbbcb4fcd8fdbc0ee66f4c9c`与本 README 文档状态提交；用户于 2026-12-20 告知第三方检验通过（本仓库未附检验报告，修订方未独立复核）；r19.18 真机验收尚未执行，不是 stable、不是生产可用。r19.17 的源码/文档历史提交与 ZIP 交付状态保持既有记录；r19.15/r19.16 的 GitHub 状态保持历史记录。
+
+
+### r19.18 GitHub 源码上传记录（2026-12-20）
+
+- 仓库：<https://github.com/huangshou1/dshm-boot-rescue-plugin>，分支 `main`；上传前远端 `main`：`768cfcd46e8380fc9094dc283418513ca0b4df55`。
+- 源码提交 `c1`：`a7f23ed58fe1e3f8cbbcb4fcd8fdbc0ee66f4c9c` —— r19.18 发布源码/文档 18 个受跟踪文件（`.gitignore` + 17 个发布文件），与本机 `r19.18/release/` 逐字节一致。
+- 文档状态提交（本 README）：仅更新上传状态、第三方检验告知与边界；文件集合仍为 18 个。
+- 未上传：产品 ZIP（`dshm-boot-rescue-plugin-r19.18-ui-touch-writer-lock-20261220.zip`）、测试源码 ZIP（`r19.18-test-sources-20261220.zip`）、`test/`、`tools/`、日志、截图、修复说明、交接提示词、上传记录；未创建 tag/Release、未评论 Issue、未 force push、未修改其他分支。
+- 本机已打包制品未重新打包、未改写：产品 ZIP SHA-256 `520fbb4f5a8dbf4547a33e71877abb01fcb23d939dbdc9ef22440c98e7df3866`；测试源码 ZIP SHA-256 `c37334920a19dd4c8a735d0cdd8f83e8e79606d110c038e7710caa0d92832ac8`；其中 `README.md` 仍为上传前字节，远端 README 与本地差异仅为上传状态/第三方检验告知/边界校正。
+- **第三方检验**：用户于 2026-12-20 告知第三方检验通过；本仓库未附第三方检验报告，修订方未独立复核该报告。**r19.18 真机（DSHM/ArkWeb/HarmonyOS）验收尚未执行；不是 stable，不是生产可用。** 第三方检验通过不改变真机未验收、桌面 Chromium 合成夹具不等于 ArkWeb 真机的边界。
+- 本机上传记录与校验：`r19.18-GitHub上传记录.md`、`r19.18-上传状态说明.md`、`test-results/logs/package-verify.log`。
 
 ## 功能
 
@@ -224,7 +235,7 @@ Host 已保存值；首次 `PUT` 会等待本次 `GET` 完成，避免用默认�
 ## 测试状态
 
 
-### r19.18 修订说明（修订方本机，尚未外部独立审验）
+### r19.18 修订说明（修订方本机自测；用户告知第三方检验已通过）
 
 - **界面要求复述与三张截图核对（修改前先复述，实施以已批准预览为准）**：
   - 顶部入口条：恢复单行横向排列，可左右滑动；不换行、不把“气泡设置”挤到第二行、不裁切；参考旧版横向滑动。对应截图 1（`screenshot_20261220_162140.png`）：顶部“自动备份”与“状态/诊断”呈黑底特殊按钮，且“气泡设置”被挤到第二行——r19.18 以单行 `flex-wrap:nowrap` + `overflow-x:auto` 修复，自动备份默认不再黑底。
@@ -233,7 +244,7 @@ Host 已保存值；首次 `PUT` 会等待本次 `GET` 完成，避免用默认�
 - **范围**：修复三项交付缺陷，不改变备份格式（仍 v2，v1 兼容）、文件级增量算法、严格 rows-only、五标签页/正常紧急两态、默认关闭/风险确认/跨版本确认/恢复复验回滚等既有安全契约。① 顶部入口条恢复单行横向排列，可左右滑动，不换行、不把“气泡设置”挤到第二行、不裁切；② 自动备份入口默认与普通入口同色同层级，点击进入独立浅色子视图（非内联展开卡片/浮层/旧深色气泡/原页撑长），有明确“返回备份/恢复”，五标签不变，自动视图使用普通浅色卡片/输入/按钮/提示并在普通主体滚动容器内纵向滚动；③ 紧急备份恢复后的 `writer-lock` EEXIST：一致排除旧/新备份锁内容、不抢占不误删活跃/未知锁、可证明归属本恢复任务的锁在成功/失败/回滚/异常全部释放，并补真实 emergency→恢复→锁操作 E2E 与 manual 对照、诊断日志与缺口说明。
 - **界面根因与实现（r19.18）**：r19.17 的 `.dshm-sec-tabs` 使用 `flex-wrap:wrap`，顶部入口在窄屏/字体放大时换行；“自动备份”是标签行下方独立 `auto-layer` 内的深色 `auto-backup-bubble`，设置了固定最大高度/内部滚动，且 `.dshm-sec-body` 未被约束为面板剩余高度的 `flex` 滚动容器；在深色气泡内展开全部分组后内容超过内部高度、外层不滚动，导致高级清理/保存按钮被截断或滑不动。r19.18 将 `.dshm-sec-tabs` 改为 `flex-wrap:nowrap; overflow-x:auto; overflow-y:hidden; touch-action:pan-x pan-y`，删除旧 `.dshm-sec-auto-entry` 黑底/旧 `auto-layer`/`auto-backup-bubble` 深色样式，自动入口改为普通 `.dshm-sec-tab` 并只在激活时统一 `.active`；点击切换到 `model.autoView` 独立浅色子视图，复用 `.dshm-sec-body` 普通主体滚动容器（`flex:1 1 auto; min-height:0; overflow-y:auto; -webkit-overflow-scrolling:touch`），不新增 `role=dialog`/overlay；返回按钮回到备份/恢复且焦点归位；切换标签/关闭面板/打开预览退出；从顶部入口条开始的纵向手势转发给主体 `scrollTop`，横向滑动不阻断纵向滚动；点击入口只滚动入口条自身，不 `scrollIntoView` 整页；保存/任务/删除提示仍在页面提示区或全局任务区。
 - **writer-lock 根因证据与边界（r19.18）**：代码对照确认 `manual` 与 `emergency` 全量备份/恢复走同一 `createBackup`/`executeRestore` 路径，除 kind/来源外无分支；本机 DSH 核心未找到 `writer-lock` 字面量（核心为 `<filename>.lock` 与 `profile/package.json.lock`），仅 `dshmarket` 有 `reason:"writer-lock"` 分类，故真实 DSHM 包管理器 `mkdir writer-lock` 协议与失败现场无法在本机完整复现；现有两个 12-20 旧 emergency 备份为 `formatVersion:1`/`backupToolVersion:1.2.0`，ZIP 与 manifest 均不含 `writer-lock`，不能唯一归因。r19.18 实现了当前证据下可证明的最保守修复：备份扫描与旧/新备份恢复三阶段（预览冲突/统计、解包后立即剪除、写入跳过、最终复验跳过）统一识别 `DSH_HOME`/profile/workspace 根的 `writer-lock` 及 realpath/符号链接等价、祖先路径、插件 payload 与旧备份锁内容；恢复默认**不新建、不抢占** writer-lock，只接管可验证 `owner=dshm-boot-rescue`/`operation=restore` 且同进程的既有锁并在成功/失败/回滚/异常幂等释放，仅隔离本插件 marker 且 PID 明确退出的陈旧锁（rename 到 `stateDir/quarantine`，不删除）；外部活跃/未知/外部陈旧锁保留原状并输出诊断，不删除、不抢占。新增真实 emergency/manual 备份→恢复→模拟 Host `mkdir/rmdir` 锁操作 E2E 与锁内容/任务锁释放/异常路径测试；真实协议、锁内文件格式、超时重试与谁创建锁仍待真机确认，测试用目录锁模拟，**不宣称真机已修复**。
-- **测试与证据（本轮实际执行）**：Node 定向 writer-lock 测试 **8/8 通过**（`test/node/r19.18-lock-recovery.test.mjs`）；DOM 契约 **84/84 通过**；真实 Chromium（Alpine aarch64 musl 142.0.7444.59 headless，桌面合成夹具，已加载 CJK 字体以保证中文宽度/渲染）`r19.15-ui.chromium.test.mjs` **5/5 通过**（含 CDP 真实触摸 `Input.dispatchTouchEvent` 拖动：标题/卡片空白/分组/说明文字起始纵向滚动、控件触摸不误触、顶部入口横向滑动与纵向滚动互不阻断、展开全部→滚到保存→保存/任务/删除提示后仍可滚动；证据 `test/browser/artifacts/r19.15/touch-evidence.json` 与截图）及 `r19.11-ui.chromium.test.mjs` **1/1 通过**；全量 Node **274/274 通过**（0 失败/0 跳过，含 r19.18 writer-lock 8 项）；Python **161 tests（0 failures/errors，2 skipped）**；`tools/check.mjs` **215 pass / 0 fail**；`tools/check_static.py` **161 pass / 0 fail / 1 skip**（esprima 不可用）；`npm pack` **17 文件**。真实 Chromium 自动化**只代表桌面合成夹具，不等于 ArkWeb 真机通过**；r19.18 真机验收尚未执行，外部独立审验尚未执行，**不是 stable，不是生产可用**。
+- **测试与证据（本轮实际执行）**：Node 定向 writer-lock 测试 **8/8 通过**（`test/node/r19.18-lock-recovery.test.mjs`）；DOM 契约 **84/84 通过**；真实 Chromium（Alpine aarch64 musl 142.0.7444.59 headless，桌面合成夹具，已加载 CJK 字体以保证中文宽度/渲染）`r19.15-ui.chromium.test.mjs` **5/5 通过**（含 CDP 真实触摸 `Input.dispatchTouchEvent` 拖动：标题/卡片空白/分组/说明文字起始纵向滚动、控件触摸不误触、顶部入口横向滑动与纵向滚动互不阻断、展开全部→滚到保存→保存/任务/删除提示后仍可滚动；证据 `test/browser/artifacts/r19.15/touch-evidence.json` 与截图）及 `r19.11-ui.chromium.test.mjs` **1/1 通过**；全量 Node **274/274 通过**（0 失败/0 跳过，含 r19.18 writer-lock 8 项）；Python **161 tests（0 failures/errors，2 skipped）**；`tools/check.mjs` **215 pass / 0 fail**；`tools/check_static.py` **161 pass / 0 fail / 1 skip**（esprima 不可用）；`npm pack` **17 文件**。真实 Chromium 自动化**只代表桌面合成夹具，不等于 ArkWeb 真机通过**；r19.18 真机验收尚未执行；用户于 2026-12-20 告知第三方检验通过（本仓库未附第三方检验报告，修订方未独立复核），**不是 stable，不是生产可用**。
 - **版本/身份**：`package.json` 1.7.1，`cordis.patch.yml` v1.7.1，`lib/index.js`/`lib/rescue.js`/`lib/backup-service.js` 头 v1.7.1；`lib/index.js` 运行状态为 r19.18 候选。
 
 ### r19.17 修订说明（修订方本机，尚未外部独立审验）
