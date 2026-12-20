@@ -1,6 +1,6 @@
-# 设计说明（r19.17 真机验收候选）
+# 设计说明（r19.18 本地候选）
 
-> 本文描述当前代码（包版本 1.7.0 / r19.17 真机验收候选：十项真机缺陷修复 + 增量备份存放方案 A+——链目录 `chains/<chainId>/`、链索引 `chain-index.json`、按需显式迁移、整链删除/后缀截断、旧 v2 平铺只读兼容；同轮修复删除按钮无响应、全局任务状态串旧结果、自动备份入口与气泡布局、保留数 0、自动备份默认关闭、紧急备份后无法停用、增量进度跳变、`snapshot.zip` ENOENT 与 `writer-lock` 泄漏；r19.15/r19.16 及更早修复保持不变）的实际实现与边界。
+> 本文描述当前代码（包版本 1.7.1 / r19.18 本地候选：顶部入口恢复单行横向滑动、自动备份改为独立浅色子视图并修复纵向触摸滚动、紧急备份恢复后的 `writer-lock` EEXIST 修复；r19.17 十项真机缺陷修复与增量备份存放方案 A+——链目录 `chains/<chainId>/`、链索引 `chain-index.json`、按需显式迁移、整链删除/后缀截断、旧 v2 平铺只读兼容；r19.15/r19.16 及更早修复保持不变）的实际实现与边界。
 > 不把设计意图写成已验证结果。当前**不是 r17 候选，不是 stable，也不是生产可用版本**。
 > r19.4 外部独立审验发现重复标记未全部 fail closed，r19.4 未通过；r19.5 修复重复标记全量
 > fail closed，r19.6 收口异常边界；r19.7 保留 r19.6 全部修复并新增自动备份/清理；
@@ -11,6 +11,7 @@
 > r19.14 修复自动备份只允许回答完成与合法启动补备两个来源且只产 baseline（删除 Host loader state=3 自动 emergency，改为仅诊断）、待补备标记结构化可追溯、空备份 BACKUP_EMPTY、四类备份单一判定与 pre-restore、启动图篡改/失败页/loader 证据进入 manifest 与恢复风险令牌、任务锁与停用/恢复互斥、自动备份小气泡与四类后缀说明；r19.13 的气泡入口健康基线警示保持不变；
 > r19.15 升级备份格式到 v2（v1 仍可读取/恢复），新增周期全量＋文件级增量自动基线链、`answerEvery` 每 N 次有效回答备份一次（计数与去重持久化、启动补备受阈值与结构化标记约束）、`incrementalEvery` 控制全量重置周期、增量链完整校验与临时 staging 重建后复用既有恢复流程、链感知清理（按可独立恢复快照点保留/整链保留/懒校验缓存）与带引用检查的单文件删除、救援首页快路径 `view=rescue`、真实阶段懒诊断 `/diagnostics`、启动补备 15s/失败扫描 25s 延迟、任务槽/写入门禁异常释放、失败页 P0 状态链与界面调整；
 > r19.16 仅做缺陷修复：统一自动备份小气泡为深色家族（展开态入口不再翻白）、修复失败页 P0 完整界面链的 DOM/真实 Chromium 测试夹具与真实 Chromium 夹具路由、备份行 data-file/data-name 与阈值输入显式 min/max/step 属性，并新增删除路由端到端 Node 测试；未新增功能。
+> r19.18 修复 r19.17 交付后确认的三项问题：顶部入口单行横向滑动、自动备份独立浅色子视图与主体纵向触摸滚动、紧急备份恢复后的 `writer-lock` EEXIST；不改变备份格式 v2、文件级增量算法、rows-only 与既有安全确认/回滚契约。
 > r19.5/r19.6/r19.7/r19.8/r19.9/r19.10/r19.11/r19.12/r19.13/r19.14 尚未经过外部独立桌面复跑，r19.15 与 r19.16 外部独立审验亦未执行，且**真实 DSHM／ArkWeb／HarmonyOS 真机验收仍未执行**。
 > 恢复写入成功只代表文件级校验/复验通过，不代表目标核心的冷启动兼容性已验收。
 
@@ -605,3 +606,23 @@
 - 保留份数仍按可独立恢复的快照点计算：只要有保留点整链保留，无保留点整链候选删除；保留数允许 0（表示后续清理不保留该类型旧备份，但本次新验证成功的新备份与最后可用恢复点仍保留，保存设置不立即删除）。
 - 自动备份总开关默认关闭（新安装/从未明确保存过开关的升级用户）；关闭时不累计回答次数、不创建回答完成标记、不启动启动补备、不执行自动清理；用户明确开启/关闭的选择保留。`answerEvery` 默认 3、`incrementalEvery` 默认 5，范围 1–20。
 
+
+
+## 4.22 r19.18 界面布局、触摸滚动与 writer-lock 恢复
+
+### 4.22.1 顶部入口条与自动备份独立浅色子视图
+
+- **顶部入口条**：五标签（`role=tab`）保持为 `救援 → 备份/恢复 → 状态/诊断 → 使用说明 → 气泡设置`；“自动备份”是非 `role=tab` 的辅助入口，位于“备份/恢复”与“状态/诊断”之间。六者同一行横向排列：`.dshm-sec-tabs` 使用 `flex-wrap:nowrap; overflow-x:auto; overflow-y:hidden; touch-action:pan-x pan-y; overscroll-behavior-x:contain`，普通入口 `flex:0 0 auto; white-space:nowrap`，不因字体放大、320px 窄屏或长文字换行、不把“气泡设置”挤到第二行、不裁切；入口条自身显示细滚动条/可横向滑动。
+- **默认样式与激活规则**：自动备份入口复用 `.dshm-sec-tab dshm-sec-auto-entry`，`dshm-sec-auto-entry` 只声明 `flex:0 0 auto; min-width:max-content`，不定义独立背景/文字色/阴影/尺寸；默认与其他普通入口同色同层级，激活时统一使用 `.dshm-sec-tab.active`（`#1d232b` 背景、浅色文字）。旧 `.dshm-sec-auto-entry` 黑底与 `.dshm-sec-auto-bubble` 深色作用域被移除。
+- **独立子视图**：点击自动备份入口设置 `model.autoView=true` 并渲染 `[data-role="auto-backup-view"][data-section="auto-backup"]` 到普通 `.dshm-sec-body` 内；它替换当前标签内容而不是内联展开/浮层/旧气泡，不新增主导航标签。子视图顶部提供“← 返回备份/恢复”（`data-act="back-to-backup"`），返回后 `model.tab="backup"`、退出子视图、焦点回到备份/恢复标签、无旧层/旧气泡残留；切换任一标签、关闭面板或从备份页打开恢复预览也会退出子视图（预览与自动视图不叠加）。
+- **浅色与普通滚动**：子视图使用普通浅色卡片、输入、按钮、提示与 `.dshm-sec-note`；不使用 `auto-layer`/`auto-backup-bubble`，子视图自身不设置内部 `overflow-y:auto` 或固定最大高度。`.dshm-sec-body` 作为面板剩余高度的普通滚动容器：`flex:1 1 auto; min-height:0; overflow-y:auto; overflow-x:hidden; -webkit-overflow-scrolling:touch; touch-action:auto`。基本开关默认展开，回答频率/增量周期/高级清理默认折叠（`model.collapsed` 保持）；展开全部分组后可滚到底部保存按钮；保存提示出现在子视图顶部/页面提示区，任务提示、删除结果仍在 `taskArea`/全局状态区；保存/任务/删除提示插入后主体仍可滚动。
+- **触摸与不跳顶**：只有真正切换标签/子视图/预览/紧急态时主体回到新视图顶部；同视图重绘（保存、刷新、任务轮询）保持主体滚动位置与折叠状态。入口激活只通过 `scrollTabBarTo` 调整入口条自身 `scrollLeft`，不调用整页 `scrollIntoView`。从顶部入口条开始的触摸手势：横向由原生 `overflow-x` 处理；纵向由入口条上的 passive 监听判定后转发到 `body.scrollTop`（仅纵向且 body 可滚动时在 `touchmove` 阻止默认），确保“在顶部入口条上纵滑也能滚动页面”，横向滑动不阻断纵向滚动。
+- **不能免俗的边界**：桌面 Chromium 的 CDP 触摸拖动只证明合成夹具与真实浏览器触摸事件下的行为；ArkWeb 真机仍需设备验收。
+
+### 4.22.2 writer-lock 恢复链路（r19.18）
+
+- **路径识别**：`runtimeLockCandidates` 覆盖 `<DSH_HOME>/writer-lock`、`<profile>/writer-lock`、`<workspaceRoot>/writer-lock`；`isRuntimeLockTarget`/`isRuntimeLockPath` 支持规范化、`..`、尾斜杠、祖先目录、realpath/符号链接等价与工作区映射后的目标路径。备份扫描和恢复预览/写入/复验共用同一识别逻辑。
+- **备份与旧内容排除**：备份扫描通过 `skipAbsPrefixes`/`skipRealPrefixes` 排除候选锁目录；旧/新备份中的锁内容由 `collectRuntimeLockEntries` 统一识别（候选锁路径、插件 payload 中 `writer-lock` 段、工作区相对路径中的锁段及记录特征），在预览冲突/统计中跳过、解包后立即从 staging 剪除、写入阶段跳过、最终复验跳过；变更识别结果会触发 `RESTORE_PREVIEW_STALE`。`counts.workspaceFiles` 不计锁文件，新增 `counts.runtimeLockFiles` 与预览 `runtimeLocks`。
+- **不抢占、不误删**：`prepareRestoreWriterLock` 默认**不创建** writer-lock。仅当锁带有效 `owner=dshm-boot-rescue`/`operation=restore` marker 且同进程时接管并在收尾释放；仅当 marker 属于本插件且 PID 明确退出（ESRCH）时隔离（rename 到 `stateDir/quarantine`，不删除）；外部活跃/未知/外部陈旧锁一律保留原状，只输出去重诊断。释放时再次核对 marker token/pid，只删除 marker 与本任务空锁目录，发现其他组件文件则拒绝删除并报告。
+- **释放路径**：成功返回前、回滚完成后与 `finally` 兜底均幂等释放本任务接管/持有的锁；释放失败写入 warnings/report，不把已写目标的恢复误判为可回滚失败。`result.runtimeLock` 与 `/backup/api/state` 的 `restore.lastResult.runtimeLock` 保存脱敏诊断（不含 token/文件内容）；日志含 `r19.18 writer-lock：...`、`r19.18 任务锁已获取/已释放` 最小字段。
+- **根因证据边界**：manual 与 emergency 全量备份/恢复共用 `createBackup`/`executeRestore` 路径，除 kind/来源外无分支；本机核心没有真机 `writer-lock` 目录锁协议实现，现有 12-20 旧 emergency 备份也不含 `writer-lock`；因此无法唯一归因真机失败是旧备份内容、目标遗留锁还是 Host/更新版核心锁协议。测试使用 `mkdir`/`rmdir` 模拟 Host 锁操作，真实路径、锁内文件、超时/重试与释放时序仍待真机确认。
