@@ -38,7 +38,7 @@ DSHM（HarmonyOS / DeepSeek Harness）安全中心插件：备份、校验、只
 ### r19.22 GitHub 源码上传记录（2026-12-25）
 
 - 仓库：<https://github.com/huangshou1/dshm-boot-rescue-plugin>，分支 `main`；上传前远端 `main`：`f889e044dfd4a100f19da7474421bad431ec2e62`。
-- 源码提交 `c1`：待记录 —— r19.22 发布源码/文档 18 个受跟踪文件（`.gitignore` + 17 个发布文件），内容来自 `r19.22/full-audit/`；本机产品 ZIP 未重新打包、未改写。
+- 源码提交 `c1`：`0aeb05b89a23e46c5086dfd6942630865ce358cc` —— r19.22 发布源码/文档 18 个受跟踪文件（`.gitignore` + 17 个发布文件），内容来自 `r19.22/full-audit/`；本机产品 ZIP 未重新打包、未改写。
 - 文档状态提交（本 README）：仅补充上传记录、提交 SHA 与边界；文件集合仍为 18 个。
 - 未上传：产品 ZIP（`dshm-boot-rescue-plugin-r19.22-audit-20261225.zip`）、测试源码 ZIP（`r19.22-test-sources-20261225.zip`）、`test/`、`tools/`、日志、截图、修复说明、交接提示词、上传记录；未创建 tag/Release、未评论 Issue、未 force push、未修改其他分支。
 - 本机已打包制品未重新打包、未改写：产品 ZIP SHA-256 `3eef3fc8c7fe0b1f74c4cade67699d047860781dd5f35f129d3cbe6872337303`；测试源码 ZIP SHA-256 `a6ef8b6942f9911a2220a2732cee01988765e0941a50c86df0150c29d153e43a`；其中 `README.md` 仍为上传前字节，远端 README 与本地差异仅为上传状态与边界校正。
