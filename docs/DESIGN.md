@@ -1,6 +1,8 @@
-# 设计说明（r19.18 本地候选）
+# 设计说明（r19.21 本地候选）
 
-> 本文描述当前代码（包版本 1.7.1 / r19.18 本地候选：顶部入口恢复单行横向滑动、自动备份改为独立浅色子视图并修复纵向触摸滚动、紧急备份恢复后的 `writer-lock` EEXIST 修复；r19.17 十项真机缺陷修复与增量备份存放方案 A+——链目录 `chains/<chainId>/`、链索引 `chain-index.json`、按需显式迁移、整链删除/后缀截断、旧 v2 平铺只读兼容；r19.15/r19.16 及更早修复保持不变）的实际实现与边界。
+> 当前为 r19.22 本地候选（1.7.5），仅修正校验任务收养用例的 Host 夹具。代码修复完成，待外部定向验证。下列 r19.21 的验证结果为历史记录。
+
+> 本文描述当前代码（包版本 1.7.4 / r19.21 本地候选：风险摘要只列直接肇事对象、affected 单列且不自动勾选、自动勾选提示按真实复选框生成、手动改选清空过期自动数量、复制诊断区分角色与当前选择；真实 40k/60k 备份的完整 `/state` 超时放宽、ZIP 中央目录解析让出事件循环、hashZipEntries 复用只读句柄并保留逐条 local header/CRC32/大小/SHA-256 校验；任务 timeout 后保留终态、不同 jobId 不覆盖；失败页显式打开的安全中心不被 page-state failure 关闭；保留前版 r19.20 本地候选（1.7.3）风险证据权威/权威空状态、r19.19 writer-lock、r19.18 自动备份独立浅色子视图/触摸滚动、r19.17 十项真机缺陷修复与增量 A+ 等全部既有修复）的实际实现与边界。
 > 不把设计意图写成已验证结果。当前**不是 r17 候选，不是 stable，也不是生产可用版本**。
 > r19.4 外部独立审验发现重复标记未全部 fail closed，r19.4 未通过；r19.5 修复重复标记全量
 > fail closed，r19.6 收口异常边界；r19.7 保留 r19.6 全部修复并新增自动备份/清理；
@@ -626,3 +628,44 @@
 - **不抢占、不误删**：`prepareRestoreWriterLock` 默认**不创建** writer-lock。仅当锁带有效 `owner=dshm-boot-rescue`/`operation=restore` marker 且同进程时接管并在收尾释放；仅当 marker 属于本插件且 PID 明确退出（ESRCH）时隔离（rename 到 `stateDir/quarantine`，不删除）；外部活跃/未知/外部陈旧锁一律保留原状，只输出去重诊断。释放时再次核对 marker token/pid，只删除 marker 与本任务空锁目录，发现其他组件文件则拒绝删除并报告。
 - **释放路径**：成功返回前、回滚完成后与 `finally` 兜底均幂等释放本任务接管/持有的锁；释放失败写入 warnings/report，不把已写目标的恢复误判为可回滚失败。`result.runtimeLock` 与 `/backup/api/state` 的 `restore.lastResult.runtimeLock` 保存脱敏诊断（不含 token/文件内容）；日志含 `r19.18 writer-lock：...`、`r19.18 任务锁已获取/已释放` 最小字段。
 - **根因证据边界**：manual 与 emergency 全量备份/恢复共用 `createBackup`/`executeRestore` 路径，除 kind/来源外无分支；本机核心没有真机 `writer-lock` 目录锁协议实现，现有 12-20 旧 emergency 备份也不含 `writer-lock`；因此无法唯一归因真机失败是旧备份内容、目标遗留锁还是 Host/更新版核心锁协议。测试使用 `mkdir`/`rmdir` 模拟 Host 锁操作，真实路径、锁内文件、超时/重试与释放时序仍待真机确认。
+
+## 4.23 r19.19 真机宿主 profile writer-lock（`.dshm-writer-lock`）
+
+- **真机更正**：2026-12-20 手机横屏截图与只读检查确认，完整错误为
+  `EEXIST: file already exists, mkdir '/data/storage/el2/base/haps/phone/files/dsh/home/profiles/ondevice/.dshm-writer-lock'`；
+  该路径为空目录且持续存在。r19.18 的 §4.22.2 候选路径是错误猜测，不识别真实锁；其 `runtimeLock` 诊断的 `absent` 仅表示错误路径不存在。
+- **宿主侧关联**：可读核心代码 `@deepseek-ai/dsh-plugin-manager` 的 `change()` 与 `updateBundle()` 会把事务交给
+  `globalThis.__dshmProfileWriter(profile.dir, run)`（DSHM 宿主注入），启用/停用/卸载均经此路径；宿主实现位于不可读的 app bundle，无法确认其内部创建/释放与为何留下空目录。手机测试中，可逆重命名该空目录后，启用/停用 `dsh-cache-billing` 均成功且锁未持续残留；清后台重启后未操作插件时锁不出现。
+- **候选与路径语义**：`runtimeLockCandidates` 首位为 `<profile>/.dshm-writer-lock`（role=`profile-host-writer`），旧 `<profile>/writer-lock`、`<DSH_HOME>/writer-lock`、`<workspaceRoot>/writer-lock` 仅作兼容；`pathHasWriterLockSegment`/`writerLockSegmentPrefix` 同时识别 `.dshm-writer-lock` 与 `writer-lock`。旧备份/插件 payload 的相对路径出现 `.dshm-writer-lock` 段时整棵子树排除；旧 `writer-lock` 仍按锁记录特征判别。
+- **启动与恢复前隔离（唯一允许的自动处理）**：`cleanupStaleHostWriterLock` 与 `prepareRestoreWriterLock` 只对 `<profile>/.dshm-writer-lock` 执行：必须同时满足 ① 目录存在且为空目录；② `lstat.mtimeMs` 早于当前 Host 进程启动时刻（`Date.now() - process.uptime()*1000`，留 2s 余量，证明不是当前进程刚创建）；③ 不存在其他条目/文件/符号链接。满足时 rename 到 `<stateDir>/quarantine/host-writer-lock-*` 并写日志/诊断；不删除。当前进程创建的空锁、非空锁、同名文件/符号链接及外部未知锁一律保留原状并给出诊断警告。
+- **不新建宿主锁**：插件不在恢复任务中创建 `.dshm-writer-lock`，也不接管/释放宿主锁；既有 `owner=dshm-boot-rescue:restore` marker 的接管/释放逻辑仅用于本插件遗留锁，保留不变。
+- **备份/恢复排除**：备份扫描通过候选路径与 realpath 前缀排除 `.dshm-writer-lock`；default exclusions 增加 `DSH_HOME/profiles/**/.dshm-writer-lock/**` 等；恢复预览/统计、解包剪除、写入、最终复验共用 `collectRuntimeLockEntries` 排除集合；`runtimeLock.primaryPath` 指向真实路径，`preExisting` 记录 `empty`/`mtimeMs`/`state`/`action`。
+- **边界**：r19.19 的启动/恢复前隔离依赖“单 Host 进程 + mtime 早于当前进程”的保守判据；若存在外部 DSH 进程同时持锁或锁由当前进程异常留下，不会自动删除，需人工/宿主修复。r19.19 代码尚未在真机安装验收；宿主 `__dshmProfileWriter` 的锁释放实现与空目录首次产生原因仍缺源码/日志证据；因此不宣称宿主根因已彻底修复。测试使用真实路径 `.dshm-writer-lock` 模拟旧备份内容、陈旧空锁（旧 mtime）、当前空锁、非空锁、同名文件、启动接线与恢复 E2E。
+
+## 4.24 r19.19 定向审计修复：证据可信度、诊断准确性与安全一致性
+
+- **失败页循环证据切断**：客户端 `buildFailureDiagnosisPayload()` 不再从 `model.riskEvidence` 回填 `matchedEntryIds`；仅当失败页文本实际匹配条目 id/name/packageName/alias 时才产生 `matches`/`matchedEntryIds`，匹配 token 会进入有限 `hints`。Host `diagnosisHandler` 用当前条目目录核对 token 与条目匹配，并核对 token 确实在 hints 中；裸合法 id、token 不在 hints、token 与 entry 不匹配均拒绝并计入 `rejectedMatches`。只有 Host 校验通过的 `verifiedMatches` 才生成 `failure-page-text` 证据；无真实 token 不生成“客户端启动失败证据/失败页命中”。启动图关联 id 单独保存在 `bootGraphRelatedEntryIds`，不进入失败页文本证据。旧备份/旧运行时中未校验的 `matchedEntryIds` 在合并/恢复时降级为 `historical-derived` 历史提示。
+- **启动图结构诊断模型**：`analyzeBootGraph()` 输出四类结构：`implicated`（直接 URL/批次证据的第三方包）、`affectedEntries`（被重定向目标、被删行所有者、字段变化条目等受影响条目）、`redirects`/`batchAnomalies`/`missingRows`/`addedRows`/`fieldChanges`/`unknownDiagnostics` 明细、`unattributedAnomalies`（纯删行、新增行、字段/batch 变化、无法解析内容等未归因异常）。缺失行所有者只进入 affected/unattributed，不自动进入 implicated；纯删行即使没有重定向也报告“检测到启动图行移除，责任插件未确定”。普通第三方条目重定向标签为“客户端条目被重定向到该插件”，仅核心/受保护目标使用“内置/必需”标签；组合同一 URL 混入额外包不再因含目标 id 跳过；检查 `batches`（含 bootstrap URL/声明条目/rev，url）以及 entries 的 rev/inject/external/isolation/immediately 与 URL。新增行即使 URL 自洽也不自动视为正常；无法解析的 URL/字段进入 unknown/diagnostic。该分析是响应级事后结构诊断，不是防篡改/隔离边界；同进程插件可能影响 `clientModules.graph()` 或绕过检测。
+- **备份/增量证据 provenance**：`buildFaultEvidence()` 生成 schemaVersion 2 的当前快照证据记录（`currentEvidence`），每条含来源类型、`capturedAt`、角色、插件 id/name、版本、payload SHA（由插件 payload 文件清单计算）、当前状态、chainId/index；Host 分别保留 boot-graph、failure-page-text、host-loader、rescue-anomaly 四类来源。`mergeFaultEvidence()` 当前字段只来自本次快照，祖先证据只进入 `historicalEvidence`（status=historical，保留原始 capturedAt/chainId/index/版本/payload）；旧 schema 的启动图/宿主/救援证据迁为历史，旧失败页提示降级为 historical-derived。恢复侧 `collectFaultRiskEvidence()` 分开返回当前运行时、备份快照、历史证据；当前故障按 id/name 与当前安装版本匹配，版本不同不归到旧备份版本；备份快照证据只有版本/payload 身份匹配且当前未更换版本时才作为强风险（标签含“备份创建时冻结证据（原始时间 ...）”），否则进入历史提示；历史证据不进入 `riskyPlugins`/`riskToken`；无法匹配的当前/备份证据单独进入 `unmatchedEvidence`。`riskToken` 摘要不包含当前运行时时间戳，避免预览/执行漂移。
+- **旧 dshm-backup 共存**：`classifyLegacyBackup()` loader 事实优先：loader 条目启用（disabled!==true）时无论 installed/manifest/rows 如何均返回 enabled 且 writeAllowed=false；loader 条目 disabled 返回 disabled，仍保留 installed/registered/rowsDisabled/loaderPresent/loaderDisabled 完整 facts；只有所有事实 known 且能证明不存在/失效时才 absent。rows 解析支持重复 id 的 last-row-wins。
+- **重复 rows**：`buildCatalog` 对用户行取最后一行；`renderDisableRows` 以最后一行判定有效状态并返回 `changed`；`/disable` 在有效启用时执行真实写入并回读，返回 `changed:true, verified:true`；有效停用时仍返回 not-actionable；无实际变更时 `changed:false, verified:false`，不暗示新的写入/回读。救援 marker 重复/畸形/截断仍 fail closed。
+- **读接口来源校验**：`assertReadRequest` 对 `GET /state`、`GET /diagnostics` 与 `/backup/api/state`、`/backup/api/backups`（复用 `assertSettingsReadRequest`）执行回环 remoteAddress、回环 Host、Origin/Sec-Fetch-Site 校验，非法来源 403；合法同源/回环与失败页紧急读取路径保持可用。
+- **文案与边界**：`verified:true` 统一解释为“内容一致性已确认（按字节回读；不代表 loader 已停用，冷重启后确认）”；文档明确启动图能力是事后诊断，不宣称防篡改、隔离恶意插件或覆盖所有注入方式；测试夹具使用真实测试插件 id 作为故障夹具，但生产代码不按名称特判，另有通用换名/组合 URL/batch 对抗测试。r19.19 仍为本地候选，真机安装验收、真实 Chromium 与外部独立审验均未执行。
+
+## 4.25 r19.20 风险列表渲染竞态与可诊断性
+
+- **故障现象**：外部审验以等待真实渲染 3 秒的方式复跑 r19.19 的 DOM 用例，结果 84/85；失败页缺少“直接肇事证据”“受影响条目（非肇事认定）”“客户端条目被重定向到该插件”。r19.19 的本地日志 85/85 与环境结果不一致。
+- **根因（产品 + 测试时序，不是 fake DOM 差异）**：`applyDiagnosisData()` 仅在 `diagnosis.state === "done"` 时合并风险证据；r19.19 无条件 `model.riskEvidence = normalizeRiskEvidence(payload.riskEvidence)`。当诊断完成响应为空数组（旧/空诊断语义或 DOM 夹具默认 `riskEvidence: []`）时，state 初始渲染的已验证风险被清空，随后 `renderRiskList()` 隐藏并清空 `[data-role="risk-list"]`。旧 DOM 用例只等待 `POST /diagnosis` 后立即读取文本：本机运行赶在 `/diagnostics` 完成前，故“通过”；外部等待 3 秒让诊断完成，清空稳定发生，故仍失败。3 秒不是修复手段，而是暴露竞态。
+- **协议修复**：Host `attachDiagnosisState()` 对 state 写入 `riskEvidenceAuthoritative:true`、`riskEvidenceEmptyAuthoritative`；`diagnosticsStateHandler` 写入 `riskEvidenceAuthoritative:true`、`riskEvidenceEmptyAuthoritative`、`bootDiagnosisAuthoritative:true`。客户端 `adoptIncomingRiskEvidence()`：非空数组 → 替换；空数组 → 仅当两个权威标志同时为真时清空；缺失或非权威空 → 保留已有已验风险并记诊断日志；`bootDiagnosis` 同理（权威或本地尚无数据时替换）。真实 Host 明确返回新的权威空状态时仍清空风险列表；请求完成顺序不再改变结果。
+- **渲染与异常留痕**：`renderRiskList()` 找不到节点、`normalizeRiskEvidence()`/`applyDiagnosisData()`/`allRiskGroups()`/`renderRiskList()` 异常时，写入 `window.__DSHM_BOOT_RESCUE_ERRORS__`（最多 50 条，含 scope/message/at）并 `console.warn("[dshm-boot-rescue] …")`，同时 `model.riskRenderError` 记录最近一次错误；不再空 `catch` 静默吞掉。正常路径仍由 `panel.querySelector('[data-role="risk-list"]')` 更新 `innerHTML` 后设置 `hidden=false`，真实 DOM 与测试 DOM 的节点/hidden/textContent 行为一致。
+- **测试**：保留 `r19.19 DOM: ...` 原用例与全部文案断言，增加“诊断完成（3/3 阶段）”等待及 `data-evidence-role` 角色、插件 id、建议文案断言；新增 `r19.20 DOM` 用例覆盖非权威空状态保留与权威空状态清空。真实 Chromium 用例使用 state 内 culprit/affected 风险 + 非权威空诊断（模拟外部失败顺序），等待诊断完成后验证两类文本、插件 id、风险列表未隐藏/清空、失败页 POST 的 `matchedEntryIds`/`matches` 为空且 hints 不含启动图 id，并保存截图。既有失败页 P0 真实 Chromium 用例复跑通过。
+- **环境与日志对照**：r19.19 原环境命令为 `node --test test/browser/security-center.dom.test.mjs`（Node v22.23.5，jitless，85/85；日志在 r19.19 包内 `test-results/logs/dom-contract.log`）；外部复现为同一用例等待最长 3 秒，失败 84/85。r19.20 修复前以“等待诊断完成”的同一用例在 r19.19 产品上复现失败（`诊断完成后风险列表不得被隐藏`，记录于 r19.20 `test-results/logs/r19.19-dom-repro-fail.log`）；修复后同一用例单独与完整 DOM 均通过。真实 Chromium 142.0.7444.59 headless（Alpine aarch64 musl 构建，隔离 `.chromium-root`，加载 CJK 字体）在 r19.20 上运行 r19.20 风险角色场景与既有 P0 场景均通过；仅代表桌面合成夹具，不是 ArkWeb 真机结果。
+- **边界**：不宣称防篡改、隔离恶意插件或覆盖所有注入方式；启动图仍是响应级事后结构诊断；同进程插件可影响 `clientModules.graph()` 或绕过检测；旧/祖先证据仅历史；当前进程遗留空锁需冷重启检查；宿主 `__dshmProfileWriter` 根因未完全确认；外部并发 DSH 进程不保证。r19.20 未真机安装验收、未外部独立审验，不是 stable/生产可用；未上传 GitHub、未创建 tag/Release、未评论 Issue。
+
+## 4.26 r19.21 风险摘要角色、自动勾选状态与真实大备份响应
+
+- **风险摘要与选择状态**：诊断条按 Host 风险证据角色拆分：`疑似故障插件／直接肇事对象` 只包含 culprit（`data-role=suspects`）；affected 单列 `data-role=affected-summary`（“受影响条目，未认定为肇事插件”）；`auto-select-note` 依据真实复选框状态生成：自动勾选时显示 `已自动勾选 N 个直接肇事对象；受影响条目未自动勾选`，手动改选时显示 `已手动调整选择（当前勾选 N 个）`，无 culprit 或仅 affected 时不得出现“已自动勾选”。手动改选、清除选择、刷新/写入重置清除 `autoSelected`；复制诊断分别输出直接肇事、受影响条目、自动勾选/当前选择与风险组角色；affected 永不因摘要/自动勾选被选中。
+- **真实大备份响应性**：`GET /state` 完整状态需读取备份列表与 manifest，59,999 条目备份在本机约 12.5s，超过旧 12s 默认请求超时；现将完整状态读取超时放宽到 60s（`?jobOnly=1` 与写请求保持原超时，超时中止仍保留“结果未知”安全提示）。`parseCentralDirectory` 每 2000 条 `await setImmediate` 让出事件循环，避免 4 万/6 万条目解析阻塞 jobOnly 轮询/健康检查。`hashZipEntries` 复用只读文件句柄；store 且 ≤8MiB 的小条目直接读缓冲后执行相同的 local header/方法/名称/extra/CRC32/大小/SHA-256 校验（deflate 及大条目仍流式）。真实 40,000 条目生产链通过（完整套件总耗时约 193s、heartbeat 349ms）；59,999 条目真实长任务单独执行与完整套件均通过（完整套件总耗时约 282s、Host job 约 280.5s、heartbeat 1024ms、退出码 0）。
+- **任务 timeout 终态**：600 次失败轮询后进入 timeout 时不再自动 `refreshState`；终态提示保留到用户手动刷新；刷新只允许同一 jobId 恢复，不同 jobId 的 done/failed/running 不覆盖；终态后停止轮询。失败页由救援页显式调用 `__DSHM_SECURITY_CENTER__.open()` 打开的安全中心，在 page-state 再次报告 failure 时保持打开（仅 loading 关闭）。
+- **测试与边界**：新增 `r19.21 DOM` 两项用例；真实 Chromium 扩展 r19.20 风险角色断言并修复 r19.9/r19.10/dom-mount 旧契约；dom-mount 36 项均使用真实 Chromium（40k/60k 真实条目与真实校验，未减条目/未替换校验函数）。真实 Chromium 仅桌面合成夹具，不等于 ArkWeb 真机通过；r19.21 真机验收与外部独立审验尚未执行。
+
