@@ -1,8 +1,21 @@
-# 设计说明（r19.21 本地候选）
+# 设计说明（r19.27 返工源码）
 
-> 当前为 r19.23 候选（1.7.6）。代码修复完成，待外部定向验证。涉及紧急页布局、故障证据归属、恢复提示和历史区。下列验证结果为历史记录。
+## 恢复模式实现（r19.27／1.8.2）
 
-> 本文描述当前代码（包版本 1.7.4 / r19.21 本地候选：风险摘要只列直接肇事对象、affected 单列且不自动勾选、自动勾选提示按真实复选框生成、手动改选清空过期自动数量、复制诊断区分角色与当前选择；真实 40k/60k 备份的完整 `/state` 超时放宽、ZIP 中央目录解析让出事件循环、hashZipEntries 复用只读句柄并保留逐条 local header/CRC32/大小/SHA-256 校验；任务 timeout 后保留终态、不同 jobId 不覆盖；失败页显式打开的安全中心不被 page-state failure 关闭；保留前版 r19.20 本地候选（1.7.3）风险证据权威/权威空状态、r19.19 writer-lock、r19.18 自动备份独立浅色子视图/触摸滚动、r19.17 十项真机缺陷修复与增量 A+ 等全部既有修复）的实际实现与边界。
+沿用 r19.25 的纯 Host 恢复模块，零第三方运行依赖。它不复制原生 ArkTS 的“Host 尚未启动时跳过 Host 启动链”能力；路由和页面仍依赖现有 `webServer` 和 `tapIndex`。恢复来源由 `DSHM_RECOVERY_DIR` 与运行时推导出的 `<dsh>/recovery` 交叉核对。
+
+- **只读检查点来源**：`last-good` 与 `checkpoints/slot-1..3` 只读，不轮换、不改写；可预览后向正常 `ondevice` 恢复。非空 `coreVersion` 须是安全版本名，且 `<dsh>/cores/<version>` 已安装并具备现有核心锚点；不依赖当前核心或 `state.json` 健康。保留 manifest version=1、固定六文件、大小与 SHA、拒绝符号链接和多余载荷的约束。五分钟单次预览绑定原始 manifest 和文件字节；写入前保留并核验私有前像。原有配置及 marker 事务、`skip-next-healthy.json` 和独立冷重启确认不变。
+- **配置快照**：只含 `<dsh>/state.json`、profile `package.json`/`cordis.patch.yml`/`.dshm-plugin-rows.yml`/`.dsh-market/state.json`、home `cordis.patch.yml`。私有存储在 `$DSH_HOME/dshm-boot-rescue/recovery-private-*`，不属于会话、工作区或完整数据备份。原生检查点从不复制、改名、删除或重打包。
+- **核心回滚**：保留 CoreStore 的 previous 结构校验、effective current 选择、写前私有快照、原子交换并回读验证和失败还原。核心成功后仅尝试删除正常 home 的 `.dshm-boot-failed` 普通文件；返回核心结果、私有快照位置及清理结果。标记不存在无需清理；清理失败不撤销核心回滚。
+- **安全模式**：version 1 JSON 对象即为可识别标记，不要求 `source`。单独判断存在、待生效、来源/所有权和当前 safe-home，当前已生效优先。进入预览拒绝已有或无法核实的标记；执行验证私有快照后无覆盖发布。取消预览同时绑定标记字节和已核验的快照原始 manifest 字节；该 manifest 记录六项载荷的摘要或缺失状态。取消执行重新核验，任一项变化或无法核验时不删除标记。快照摘要只存于 Host 的预览记录。
+- **重启边界**：保留独立确认、原生恢复目录支持和任务忙检查，并与恢复动作共用只读、profile 确认、共存和写锁门禁。持有共享写锁时才执行 `host-exit-mode=app-restart` 写入（正常 `apply(ctx)` 运行时提供写锁）；不停止当前 Host 后同进程调用 `node::Start`。HTTP 返回仅说明请求已写入，不证明重启完成。新版内置安全中心可提供退出；否则走桌面快捷方式“恢复模式”原生恢复页兜底。仅同步 GitHub 不等于设备已运行新版内置核心。
+- **启动失败诊断**：有界读取正常 home 的原生文本或 JSON 标记、最近 10 份 `boot-fail-*.json` 和 `boot-summary.json`；投影原因、阶段、时间，兼容 `at`、`createdAt`、`timestamp` 与 `reason`、`message`、`code`。只展示脱敏首行及日志状态，不返回原始日志、路径、凭据。没有自动网络上传。
+
+原生契约依据（公开源码）：`hostcore/app/dshm-recovery.cjs`、`hostruntime/src/main/ets/recovery/RecoveryController.ets`、`hostruntime/src/main/ets/core/Naming.ets`，sol5766/dshm main tree `cc74006b777a78cb6d9ba4f7a4566ea84c42f31b`。插件实现未直接复制 ArkTS UI/序列化器。
+
+> **r19.23 历史候选（1.7.6）**；下列 r19.23 及更早的验证结果为历史记录。
+
+> 历史 r19.21 本地候选（包版本 1.7.4）描述：风险摘要只列直接肇事对象、affected 单列且不自动勾选、自动勾选提示按真实复选框生成、手动改选清空过期自动数量、复制诊断区分角色与当前选择；真实 40k/60k 备份的完整 `/state` 超时放宽、ZIP 中央目录解析让出事件循环、hashZipEntries 复用只读句柄并保留逐条 local header/CRC32/大小/SHA-256 校验；任务 timeout 后保留终态、不同 jobId 不覆盖；失败页显式打开的安全中心不被 page-state failure 关闭；保留前版 r19.20 本地候选（1.7.3）风险证据权威/权威空状态、r19.19 writer-lock、r19.18 自动备份独立浅色子视图/触摸滚动、r19.17 十项真机缺陷修复与增量 A+ 等全部既有修复。恢复模式当前实现见上文“恢复模式实现（r19.27／1.8.2）”。
 > 不把设计意图写成已验证结果。当前**不是 r17 候选，不是 stable，也不是生产可用版本**。
 > r19.4 外部独立审验发现重复标记未全部 fail closed，r19.4 未通过；r19.5 修复重复标记全量
 > fail closed，r19.6 收口异常边界；r19.7 保留 r19.6 全部修复并新增自动备份/清理；
@@ -668,4 +681,3 @@
 - **真实大备份响应性**：`GET /state` 完整状态需读取备份列表与 manifest，59,999 条目备份在本机约 12.5s，超过旧 12s 默认请求超时；现将完整状态读取超时放宽到 60s（`?jobOnly=1` 与写请求保持原超时，超时中止仍保留“结果未知”安全提示）。`parseCentralDirectory` 每 2000 条 `await setImmediate` 让出事件循环，避免 4 万/6 万条目解析阻塞 jobOnly 轮询/健康检查。`hashZipEntries` 复用只读文件句柄；store 且 ≤8MiB 的小条目直接读缓冲后执行相同的 local header/方法/名称/extra/CRC32/大小/SHA-256 校验（deflate 及大条目仍流式）。真实 40,000 条目生产链通过（完整套件总耗时约 193s、heartbeat 349ms）；59,999 条目真实长任务单独执行与完整套件均通过（完整套件总耗时约 282s、Host job 约 280.5s、heartbeat 1024ms、退出码 0）。
 - **任务 timeout 终态**：600 次失败轮询后进入 timeout 时不再自动 `refreshState`；终态提示保留到用户手动刷新；刷新只允许同一 jobId 恢复，不同 jobId 的 done/failed/running 不覆盖；终态后停止轮询。失败页由救援页显式调用 `__DSHM_SECURITY_CENTER__.open()` 打开的安全中心，在 page-state 再次报告 failure 时保持打开（仅 loading 关闭）。
 - **测试与边界**：新增 `r19.21 DOM` 两项用例；真实 Chromium 扩展 r19.20 风险角色断言并修复 r19.9/r19.10/dom-mount 旧契约；dom-mount 36 项均使用真实 Chromium（40k/60k 真实条目与真实校验，未减条目/未替换校验函数）。真实 Chromium 仅桌面合成夹具，不等于 ArkWeb 真机通过；r19.21 真机验收与外部独立审验尚未执行。
-
