@@ -1,7 +1,7 @@
 {
   "name": "dshm-boot-rescue",
-  "version": "1.8.2",
-  "description": "DSHM（HarmonyOS DeepSeek Harness）安全中心：启动救援 + 救援快照/回滚 + 完整备份/校验/导入预览/全新实例恢复 + r19.27 恢复模式返工（冷重启写入门禁、取消安全模式时核验预览绑定的私有快照；保留 r19.26 恢复能力，不改写原生检查点与健康快照）。含 r19.21 风险摘要/自动勾选/复制诊断角色区分，真实 40k/60k 校验 I/O 与事件循环响应、完整状态超时修复；（同核心版本，或数据格式一致且经服务端独立确认的跨核心版本）；r19.19 修复紧急备份恢复后的宿主 profile writer-lock EEXIST：识别真实锁路径 <profile>/.dshm-writer-lock，备份/恢复排除，启动/恢复前仅对早于当前 Host 进程创建的空锁做可逆隔离；r19.18 的顶部入口单行横滑、自动备份独立浅色子视图/触摸滚动保持；r19.17 的 A+ 链目录布局（chains/<chainId>/ + chain-index.json）与 r19.15 增量自动基线等保持。纯宿主插件，零第三方运行依赖、零静态 inject、无 dsh.client。",
+  "version": "1.8.3",
+  "description": "DSHM（HarmonyOS DeepSeek Harness）安全中心：启动救援、完整备份及恢复。r19.28 候选：修复 DSH 0.4 工作区判新、恢复动作/冷重启内联确认及原生检查点展示；保留 r19.27 写入门禁与快照绑定、r19.21 风险诊断、r19.19 writer-lock 和 r19.17 A+ 增量备份链。纯宿主插件，零第三方运行依赖、零静态 inject、无 dsh.client。",
   "private": false,
   "type": "module",
   "main": "lib/index.js",

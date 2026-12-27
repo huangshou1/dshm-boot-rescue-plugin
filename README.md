@@ -1,6 +1,6 @@
 # dshm-boot-rescue
 
-> **r19.27 / 1.8.2 返工源码**：基于 r19.26 补齐冷重启写入门禁，并将取消安全模式的预览绑定到当时核验的私有快照。桌面测试与全量检测由独立测试执行方完成，结果见本地测试报告（未随本仓库上传）；真机验收尚未执行。
+> **r19.28 / 1.8.3 恢复 P0 候选**：在 r19.27 门禁基础上，支持 DSH 0.4 工作区注册表判新，将恢复动作和冷重启改为页面内二次确认，按实际目录显示原生检查点。本轮仅编码与打包，未执行测试套件或真机验收。
 
 > 下列 r19.23（1.7.6）及更早的验证结果为历史记录。
 
@@ -8,7 +8,10 @@ DSHM（HarmonyOS / DeepSeek Harness）安全中心插件：备份、校验、只
 
 ## 当前状态
 
-### r19.27 恢复模式边界
+### r19.28 恢复模式边界
+
+- 完整备份恢复识别工作区 `workspace` v2（工作区直接存 `path`）和 DSH 0.4 v3（`defaultEnvironmentId` 关联 `environments` 的 `dir` 资源）；分开确认文件读取、JSON 解析与 schema。只允许可证明无数据的空实例或唯一且目录与 Host 默认一致的空白默认工作区；未知格式或路径证据不足时仍拒绝。不改变原始备份哈希。
+- Host 恢复预览的首次确认和冷重启入口只展开页内确认区，第二次才向 Host 提交。检查点以实际槽位为目标，快照创建原因与校验失败原因分开显示。
 
 - 本插件只在 Host 进程已启动、路由/页面可用时提供集成入口；原生 ArkTS “Host 尚未启动时跳过 Host 链并直接进入恢复页”的能力不可被插件复制。Host 崩溃、无失败页/无注入链和原生层崩溃仍需 DSHM 原生恢复入口处理。
 - `DSHM_RECOVERY_DIR` 必须与 `<dsh>/recovery` 真实路径吻合且目录结构有效才开放原生恢复写操作。`last-good` 与 `checkpoints/slot-1..3` 仅只读复用；插件不会轮换它们或写入原生健康快照。配置检查点恢复仅涉及 `state.json`、profile package/patch/rows/market state、home patch，不是会话/工作区/完整数据备份。
@@ -43,53 +46,6 @@ DSHM（HarmonyOS / DeepSeek Harness）安全中心插件：备份、校验、只
 - 跨版本写入成功只代表文件级校验与恢复后复验通过，**不代表目标核心已通过冷启动兼容性验收**，也不代表会话、工作区、附件在重启后一定可用。
 - 真机文件选择器、GIF、触摸操作、大图内存、透明图片呈现，以及真实 ArkWeb 冷启动时序，仍需设备复核。
 - **r19.18 只在本地交付候选制品：不上传 GitHub、不创建 tag/Release、不在 Issue 评论。** r19.17 的源码/文档历史提交与 ZIP 交付状态保持既有记录；r19.15/r19.16 的 GitHub 状态保持历史记录。
-
-> r19.27 源码与文档已上传 GitHub（2026-12-27，用户明确指示）；本仓库仅上传必要源码/文档（18 个产品文件 + 既有 `.gitignore`，共 19 个受跟踪文件）；产品 ZIP、测试源码 ZIP、`test/`、`tools/`、日志、截图、修复说明、测试与打包报告、任务总结与反思、单文件交付包与上传记录均未上传；未创建 tag/Release、未评论 Issue、未 force push。上传前远端 `main` 为 `92d56bf3d6d0429b888d7ede0fbd11c54fb89447`；源码提交与本 README 文档状态提交见下方“r19.27 GitHub 源码上传记录”。
-
-## GitHub 源码上传记录
-
-- **r19.27 源码与文档已上传 GitHub（2026-12-27，用户明确指示）；本仓库仅上传必要源码/文档（18 个产品文件 + 既有 `.gitignore`，共 19 个受跟踪文件）；产品 ZIP、测试源码 ZIP、`test/`、`tools/`、日志、截图、修复说明、测试报告、任务总结与交付包未上传；未创建 tag/Release、未评论 Issue、未 force push。** 上传前远端 `main` 为 `92d56bf3d6d0429b888d7ede0fbd11c54fb89447`；源码提交与本 README 文档状态提交见下方“r19.27 GitHub 源码上传记录”。r19.27 桌面测试与全量检测已由独立测试执行方完成；真机验收尚未执行，不是 stable、不是生产可用。
-
-### r19.27 GitHub 源码上传记录（2026-12-27）
-
-- 仓库：<https://github.com/huangshou1/dshm-boot-rescue-plugin>，分支 `main`；上传前远端 `main`：`92d56bf3d6d0429b888d7ede0fbd11c54fb89447`。
-- 源码提交 `c1`：`3b94a0d6501404af4186edb50d309155a79da72b` —— r19.27 发布源码/文档 18 个产品文件（`r19.27/product/`）加既有 `.gitignore`，共 19 个受跟踪文件；其中新增 `lib/recovery-mode.js`（r19.25 起的恢复模式核心模块），其余 17 个产品文件与 `r19.27/product` 一致；README 额外保留远端既有 r19.24/r19.22/r19.18 上传记录。本机产品 ZIP 未重新打包、未改写。
-- 文档状态提交（本 README）：仅补充 r19.27 上传状态、源码提交 SHA、边界与上传范围说明；文件集合仍为 19 个受跟踪文件。
-- 未上传：产品 ZIP（`dshm-boot-rescue-r19.27-source.zip`）、测试源码 ZIP（`dshm-boot-rescue-r19.27-tests.zip`）、`test/`、`tools/`、日志、截图、修复说明、测试与打包报告（`r19.27-测试与打包报告.md`）、任务总结与反思（`r19.27-任务总结与反思.md`）、单文件交付包（`dshm-boot-rescue-r19.27-delivery.zip`）、上传记录；未创建 tag/Release、未评论 Issue、未 force push、未修改其他分支。
-- 本机已打包/校验制品未重新打包、未改写：产品 ZIP SHA-256 `f3e95d03c30722ee42d2b679ac1df9117226d959ffcca588f0d64d9ad0bd0c2b`；测试源码 ZIP SHA-256 `00217d0689ba36be36a54f726921fee0dbfd570602928d9d70c086944802bda4`；测试与打包报告 SHA-256 `006b998ecc34785e6677d893da3b85b4881b01ac6cc3d00b0d6b9e3f53fb63cc`；测试源码 ZIP 内 `package.json` 与产品 ZIP 一致，`npm pack` 仅发生 npm 规范化（末尾 LF），核对结果以本机报告为准。本机产品 ZIP 内 README 仍为上传前字节；远端 README 与本地差异仅为上传状态、上传记录与边界校正，且保留远端既有上传记录。
-- r19.27 状态：桌面测试与全量检测已由独立测试执行方完成——Node 345/345、DOM 91/91、Python 169 tests（0 failures/errors，2 skipped）、真实 Chromium 16/16、`dom-mount` 36/36、`tools/check.mjs` 235/0、`tools/check_static.py` 165/0/1 skip；测试报告与日志保存在本机，未随 GitHub 上传。真机（DSHM/ArkWeb/HarmonyOS）验收尚未执行；不是 stable，不是生产可用。
-
-- **r19.24 源码与文档已上传 GitHub（2026-12-25，用户明确指示）；产品 ZIP、测试源码 ZIP、`test/`、`tools/`、日志、截图、修复说明、交接提示词与上传记录未上传；未创建 tag/Release、未评论 Issue、未 force push。** 上传前远端 `main` 为 `f994f038d1b95aacc82ccc2879f11ec5fbcb694a`；源码提交与本 README 文档状态提交见下方“r19.24 GitHub 源码上传记录”。r19.24 代码修复完成，待外部定向验证；真机验收尚未执行，不是 stable、不是生产可用。
-- **r19.22 源码与文档已上传 GitHub（2026-12-25，用户明确指示）；产品 ZIP、测试源码 ZIP、`test/`、`tools/`、日志、截图、修复说明、交接提示词与上传记录未上传；未创建 tag/Release、未评论 Issue、未 force push。** 上传前远端 `main` 为 `f889e044dfd4a100f19da7474421bad431ec2e62`；源码提交与本 README 文档状态提交见下方“r19.22 GitHub 源码上传记录”。r19.22 代码修复完成，待外部定向验证；真机验收尚未执行，不是 stable、不是生产可用。
-- **r19.18 源码与文档已上传 GitHub（2026-12-20，用户明确指示）；产品 ZIP、测试源码 ZIP、`test/`、`tools/`、日志、截图、修复说明、交接提示词与上传记录未上传；未创建 tag/Release、未评论 Issue、未 force push。** 上传前远端 `main` 为 `768cfcd46e8380fc9094dc283418513ca0b4df55`；源码提交 `c1`：`a7f23ed58fe1e3f8cbbcb4fcd8fdbc0ee66f4c9c`与本 README 文档状态提交；用户于 2026-12-20 告知第三方检验通过（本仓库未附检验报告，修订方未独立复核）；r19.18 真机验收尚未执行，不是 stable、不是生产可用。r19.17 的源码/文档历史提交与 ZIP 交付状态保持既有记录；r19.15/r19.16 的 GitHub 状态保持历史记录。
-
-### r19.24 GitHub 源码上传记录（2026-12-25）
-
-- 仓库：<https://github.com/huangshou1/dshm-boot-rescue-plugin>，分支 `main`；上传前远端 `main`：`f994f038d1b95aacc82ccc2879f11ec5fbcb694a`。
-- 源码提交 `c1`：`db32f1206d90df6c2c18d3db73a72dc29512c7ec` —— r19.24 发布源码/文档 18 个受跟踪文件（`.gitignore` + 17 个发布文件），内容来自 `r19.24/full-audit/`；本机产品 ZIP 未重新打包、未改写。
-- 文档状态提交（本 README）：仅补充上传记录、提交 SHA 与边界；文件集合仍为 18 个。
-- 未上传：产品 ZIP（`dshm-boot-rescue-plugin-r19.24-audit-20261225.zip`）、测试源码 ZIP（`r19.24-test-sources-20261225.zip`）、`test/`、`tools/`、日志、截图、修复说明、交接提示词、上传记录；未创建 tag/Release、未评论 Issue、未 force push、未修改其他分支。
-- 本机已打包制品未重新打包、未改写：产品 ZIP SHA-256 `144ae1510681f43e4fea031a83149b1d1a40c9d65884f4c0b00bf7d7aef2bc96`；测试源码 ZIP SHA-256 `f22fc9e9b28dfb880aca4e7f05856d476a94bbe5c49911fe793cf94677e5b2f8`；其中 `README.md` 仍为上传前字节，远端 README 与本地差异仅为上传状态与边界校正。
-- r19.24 状态：**代码修复完成，待外部定向验证**；真机（DSHM/ArkWeb/HarmonyOS）验收尚未执行；不是 stable，不是生产可用。本次只修复 `analyzePluginRestore()` 重复行作用域，保留 r19.23 证据归属规则；未执行完整恢复与打包回归，相关结果待外部验证。
-
-### r19.22 GitHub 源码上传记录（2026-12-25）
-
-- 仓库：<https://github.com/huangshou1/dshm-boot-rescue-plugin>，分支 `main`；上传前远端 `main`：`f889e044dfd4a100f19da7474421bad431ec2e62`。
-- 源码提交 `c1`：`0aeb05b89a23e46c5086dfd6942630865ce358cc` —— r19.22 发布源码/文档 18 个受跟踪文件（`.gitignore` + 17 个发布文件），内容来自 `r19.22/full-audit/`；本机产品 ZIP 未重新打包、未改写。
-- 文档状态提交（本 README）：仅补充上传记录、提交 SHA 与边界；文件集合仍为 18 个。
-- 未上传：产品 ZIP（`dshm-boot-rescue-plugin-r19.22-audit-20261225.zip`）、测试源码 ZIP（`r19.22-test-sources-20261225.zip`）、`test/`、`tools/`、日志、截图、修复说明、交接提示词、上传记录；未创建 tag/Release、未评论 Issue、未 force push、未修改其他分支。
-- 本机已打包制品未重新打包、未改写：产品 ZIP SHA-256 `3eef3fc8c7fe0b1f74c4cade67699d047860781dd5f35f129d3cbe6872337303`；测试源码 ZIP SHA-256 `a6ef8b6942f9911a2220a2732cee01988765e0941a50c86df0150c29d153e43a`；其中 `README.md` 仍为上传前字节，远端 README 与本地差异仅为上传状态与边界校正。
-- r19.22 状态：**代码修复完成，待外部定向验证**；真机（DSHM/ArkWeb/HarmonyOS）验收尚未执行；不是 stable，不是生产可用。本次仅修正测试夹具，不改变产品运行逻辑，不代表 r13 回归、r12/r13/r14 或风险摘要已通过外部验证。
-
-### r19.18 GitHub 源码上传记录（2026-12-20）
-
-- 仓库：<https://github.com/huangshou1/dshm-boot-rescue-plugin>，分支 `main`；上传前远端 `main`：`768cfcd46e8380fc9094dc283418513ca0b4df55`。
-- 源码提交 `c1`：`a7f23ed58fe1e3f8cbbcb4fcd8fdbc0ee66f4c9c` —— r19.18 发布源码/文档 18 个受跟踪文件（`.gitignore` + 17 个发布文件），与本机 `r19.18/release/` 逐字节一致。
-- 文档状态提交（本 README）：仅更新上传状态、第三方检验告知与边界；文件集合仍为 18 个。
-- 未上传：产品 ZIP（`dshm-boot-rescue-plugin-r19.18-ui-touch-writer-lock-20261220.zip`）、测试源码 ZIP（`r19.18-test-sources-20261220.zip`）、`test/`、`tools/`、日志、截图、修复说明、交接提示词、上传记录；未创建 tag/Release、未评论 Issue、未 force push、未修改其他分支。
-- 本机已打包制品未重新打包、未改写：产品 ZIP SHA-256 `520fbb4f5a8dbf4547a33e71877abb01fcb23d939dbdc9ef22440c98e7df3866`；测试源码 ZIP SHA-256 `c37334920a19dd4c8a735d0cdd8f83e8e79606d110c038e7710caa0d92832ac8`；其中 `README.md` 仍为上传前字节，远端 README 与本地差异仅为上传状态/第三方检验告知/边界校正。
-- **第三方检验**：用户于 2026-12-20 告知第三方检验通过；本仓库未附第三方检验报告，修订方未独立复核该报告。**r19.18 真机（DSHM/ArkWeb/HarmonyOS）验收尚未执行；不是 stable，不是生产可用。** 第三方检验通过不改变真机未验收、桌面 Chromium 合成夹具不等于 ArkWeb 真机的边界。
-- 本机上传记录与校验：`r19.18-GitHub上传记录.md`、`r19.18-上传状态说明.md`、`test-results/logs/package-verify.log`。
 
 ## 功能
 
