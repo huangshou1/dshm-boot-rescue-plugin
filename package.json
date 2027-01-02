@@ -1,7 +1,7 @@
 {
   "name": "dshm-boot-rescue",
-  "version": "1.9.1",
-  "description": "DSHM（HarmonyOS DeepSeek Harness）安全中心：启动救援、完整备份及恢复。r19.34 候选：正常面板先加载基础状态，再补全备份列表与健康校验。纯宿主插件，零第三方运行依赖、零静态 inject、无 dsh.client。",
+  "version": "1.9.2",
+  "description": "DSHM（HarmonyOS DeepSeek Harness）安全中心：启动救援、完整备份及恢复。r19.35 候选：修复 writer-lock 警告日志调用缺失的 logger.warn 导致三类备份恢复失败回滚。纯宿主插件，零第三方运行依赖、零静态 inject、无 dsh.client。",
   "private": false,
   "type": "module",
   "main": "lib/index.js",

@@ -101,23 +101,13 @@ DSHM 的插件、核心版本与本地配置相互影响。部分故障只影响
 
 ### 通过 DSHM 插件安装器安装
 
-本仓库根目录包含 `package.json` 和 `cordis.patch.yml`，可直接使用 GitHub 地址安装。
-
-**固定到当前代码基线提交（推荐，可复现）**：
-
-```text
-github:huangshou1/dshm-boot-rescue-plugin#7491c3bae9325ffa81000b736da0bcfd7e647450
-```
-
-**跟随 `main` 最新内容**：
+本仓库根目录包含 `package.json` 和 `cordis.patch.yml`，可在 DSHM 插件安装器中使用 GitHub 地址安装。日常跟随仓库 `main` 上的候选版本：
 
 ```text
 github:huangshou1/dshm-boot-rescue-plugin#main
 ```
 
-安装后**冷重启 DSHM**（清理后台后重新打开，必要时完全结束应用进程），再检查安全中心顶部显示的「运行版本」。`#main` 会随新提交变化；需要长期复现同一版本时，使用上面的完整 commit 地址。
-
-当前通过 GitHub 仓库地址安装；固定完整 commit 可保证再次安装的是同一份源码。
+`#main` 会随新提交变化。发布固定版本后，可将 `#main` 替换为发布提交的完整 40 位 commit SHA，以保证可复现安装。安装后请彻底退出并重新打开 DSHM（冷重启），再核对安全中心面板的「运行版本」。
 
 ### 与旧 `dshm-backup` 插件共存
 
